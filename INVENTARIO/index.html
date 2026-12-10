@@ -1,0 +1,2722 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bar Licorería "KP" — POS & Stock</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .tab-panel { display: none; animation: fadeIn 0.2s ease-out; }
+    .tab-panel.active { display: block; }
+    .sub-panel { display: none; animation: fadeIn 0.18s ease-out; }
+    .sub-panel.active { display: block; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* Estilos limpios de impresión para Ticket de Cierre de Caja */
+    @media print {
+      body * { visibility: hidden !important; }
+      #print-ticket-modal, #print-ticket-modal * { visibility: visible !important; }
+      #print-ticket-modal {
+        position: fixed !important;
+        inset: 0 !important;
+        background: #ffffff !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        display: flex !important;
+        align-items: flex-start !important;
+        justify-content: center !important;
+        box-shadow: none !important;
+      }
+      #print-ticket-box {
+        box-shadow: none !important;
+        border: none !important;
+        width: 100% !important;
+        max-width: 80mm !important;
+        padding: 8px !important;
+      }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- Input oculto para restaurar respaldo JSON -->
+  <input type="file" id="import-json-input" accept=".json,application/json" class="hidden" onchange="handleImportJSON(event)" />
+
+  <!-- Contenedor de notificaciones Toast -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Modal de Confirmación Personalizado -->
+  <div id="confirm-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4" onclick="handleBackdropClick(event, 'confirm-modal')">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 border border-slate-200">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
+          </svg>
+        </div>
+        <div>
+          <h3 id="confirm-title" class="text-base font-bold text-slate-900">Confirmar acción</h3>
+          <p id="confirm-message" class="text-sm text-slate-600 mt-1">¿Estás seguro de continuar?</p>
+        </div>
+      </div>
+      <div class="mt-6 flex justify-end gap-2">
+        <button type="button" id="confirm-cancel-btn" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">Cancelar</button>
+        <button type="button" id="confirm-ok-btn" class="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal para Cobrar Fiado (Selección de Método de Pago) -->
+  <div id="pay-credit-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4" onclick="handleBackdropClick(event, 'pay-credit-modal')">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 border border-slate-200">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <h3 class="text-base font-bold text-slate-900">Registrar Cobro de Fiado</h3>
+        <button type="button" onclick="closePayCreditModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form onsubmit="confirmPayCredit(event)" class="mt-4 space-y-4">
+        <input type="hidden" id="pay-credit-id" />
+        <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1">
+          <p class="text-xs text-slate-500">Cliente:</p>
+          <p id="pay-credit-client-name" class="text-sm font-bold text-slate-900">—</p>
+          <p id="pay-credit-amount-display" class="text-lg font-extrabold text-emerald-600 pt-1">S/ 0.00</p>
+        </div>
+
+        <div>
+          <label for="pay-credit-date" class="block text-xs font-semibold text-slate-600 mb-1">Fecha de Cobro *</label>
+          <input type="date" id="pay-credit-date" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <div>
+          <label for="pay-credit-method" class="block text-xs font-semibold text-slate-600 mb-1">¿Cómo pagó el cliente? *</label>
+          <select id="pay-credit-method" required class="w-full px-3 py-2 text-sm font-semibold border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-indigo-500">
+            <option value="Efectivo">💵 Efectivo</option>
+            <option value="Yape">🟣 Yape</option>
+            <option value="Plin">🩵 Plin</option>
+            <option value="Tarjeta/POS">💳 Tarjeta / POS</option>
+          </select>
+        </div>
+
+        <label class="flex items-start gap-2.5 text-xs text-slate-600 bg-indigo-50/70 p-3 rounded-xl border border-indigo-100 cursor-pointer">
+          <input type="checkbox" id="pay-credit-add-to-sales" checked class="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500" />
+          <span>Sumar automáticamente este cobro al ingreso de caja del día seleccionado (recomendado si la venta fiada no se registró antes como venta cobrada).</span>
+        </label>
+
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" onclick="closePayCreditModal()" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">Cancelar</button>
+          <button type="submit" class="px-5 py-2 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition">✅ Confirmar Cobro</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Ticket / Comprobante de Cierre de Caja (@media print) -->
+  <div id="print-ticket-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4 overflow-y-auto" onclick="handleBackdropClick(event, 'print-ticket-modal')">
+    <div id="print-ticket-box" class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 border border-slate-200 my-6">
+      <div id="ticket-content" class="space-y-3 text-sm font-mono text-slate-900"></div>
+      <div class="mt-6 pt-4 border-t border-slate-200 flex justify-end gap-2 no-print">
+        <button type="button" onclick="closeTicketModal()" class="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">Cerrar</button>
+        <button type="button" onclick="window.print()" class="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition">🖨️ Imprimir Ticket</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal para Crear / Editar Producto -->
+  <div id="product-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 hidden items-center justify-center p-4 overflow-y-auto" onclick="handleBackdropClick(event, 'product-modal')">
+    <div class="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 border border-slate-200 my-8">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <h3 id="product-modal-title" class="text-lg font-bold text-slate-900">Nuevo Producto</h3>
+        <button type="button" onclick="closeProductModal()" aria-label="Cerrar modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="product-form" onsubmit="saveProduct(event)" class="mt-4 space-y-4">
+        <input type="hidden" id="prod-edit-id" />
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label for="prod-sku" class="block text-xs font-semibold text-slate-600 mb-1">Código SKU *</label>
+            <input type="text" id="prod-sku" required placeholder="SKU-065" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 uppercase" />
+          </div>
+          <div class="sm:col-span-2">
+            <label for="prod-name" class="block text-xs font-semibold text-slate-600 mb-1">Nombre y Marca *</label>
+            <input type="text" id="prod-name" required placeholder="Ej. WISKY JACK DANIELS" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="prod-category" class="block text-xs font-semibold text-slate-600 mb-1">Categoría *</label>
+            <input type="text" id="prod-category" list="category-suggestions" required placeholder="Ej. Whisky, Ron, Cervezas..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-indigo-500" />
+            <datalist id="category-suggestions">
+              <option value="Whisky"></option>
+              <option value="Ron"></option>
+              <option value="Vinos y Espumantes"></option>
+              <option value="Vodka / Tequila"></option>
+              <option value="Pisco"></option>
+              <option value="Cocteles y RTD"></option>
+              <option value="Cervezas"></option>
+              <option value="Cigarros"></option>
+              <option value="Bebidas y Mezcladores"></option>
+            </datalist>
+          </div>
+          <div>
+            <label for="prod-presentation" class="block text-xs font-semibold text-slate-600 mb-1">Presentación *</label>
+            <input type="text" id="prod-presentation" required placeholder="Ej. 750 ml" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div>
+            <label for="prod-cost" class="block text-xs font-semibold text-slate-600 mb-1">Costo Compra (S/) *</label>
+            <input type="number" id="prod-cost" step="0.01" min="0" required placeholder="0.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="prod-price" class="block text-xs font-semibold text-slate-600 mb-1">Precio Venta (S/) *</label>
+            <input type="number" id="prod-price" step="0.01" min="0" required placeholder="0.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="prod-current-stock-input" id="prod-stock-label" class="block text-xs font-semibold text-slate-600 mb-1">Stock Inicial *</label>
+            <input type="number" id="prod-current-stock-input" step="1" min="0" required placeholder="0" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="prod-min-stock" class="block text-xs font-semibold text-slate-600 mb-1">Stock Mínimo *</label>
+            <input type="number" id="prod-min-stock" step="1" min="0" required placeholder="3" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+
+        <p id="prod-stock-hint" class="hidden text-[11px] text-slate-500 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+          ℹ️ Si modificas el <strong>Stock Actual</strong>, se ajustará automáticamente el stock base para mantener intacto el historial de movimientos.
+        </p>
+
+        <div class="pt-3 border-t border-slate-100 flex justify-end gap-2">
+          <button type="button" onclick="closeProductModal()" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">Cancelar</button>
+          <button type="submit" class="px-5 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition">Guardar Producto</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Barra Superior (Header) -->
+  <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-wrap items-center justify-between py-3 gap-3">
+        <!-- Logo y Título Oficial -->
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-inner shrink-0 font-extrabold text-white text-sm tracking-tighter">
+            KP
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-base sm:text-lg font-extrabold tracking-tight">Bar Licorería "KP" <span class="text-indigo-400 font-semibold">POS & Stock</span></h1>
+              <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Soles (S/)</span>
+            </div>
+            <p class="text-xs text-slate-400">Gestión Integral de Inventario, Ventas, Fiados y Caja • 64 Productos</p>
+          </div>
+        </div>
+
+        <!-- Botones de Respaldo y Restauración -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="exportBackupCSV()" title="Exportar inventario a Excel (CSV)" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl transition">
+            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            <span>Exportar CSV</span>
+          </button>
+          <button type="button" onclick="exportBackupJSON()" title="Descargar respaldo completo JSON" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl transition">
+            <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
+            <span class="hidden sm:inline">Respaldo JSON</span>
+          </button>
+          <button type="button" onclick="triggerImportJSON()" title="Importar respaldo JSON" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl transition">
+            <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+            <span class="hidden md:inline">Importar JSON</span>
+          </button>
+          <button type="button" onclick="promptResetCatalogData()" title="Restaurar los 64 productos reales de Bar Licorería KP" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-rose-950/60 hover:bg-rose-900/80 text-rose-200 border border-rose-800/60 rounded-xl transition">
+            <svg class="w-4 h-4 text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            <span class="hidden lg:inline">Restaurar Catálogo KP (64)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Navegación Principal de Exactamente 4 Módulos -->
+      <nav class="flex gap-1.5 overflow-x-auto pb-2.5 pt-1 no-scrollbar" aria-label="Módulos del sistema">
+        <button type="button" onclick="switchTab('resumen')" id="nav-resumen" class="nav-tab flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition bg-indigo-600 text-white shadow-sm">
+          <span>📊 Resumen Diario</span>
+        </button>
+        <button type="button" onclick="switchTab('movimientos')" id="nav-movimientos" class="nav-tab flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition text-slate-300 hover:text-white hover:bg-slate-800">
+          <span>🔄 Movimientos</span>
+        </button>
+        <button type="button" onclick="switchTab('inventario')" id="nav-inventario" class="nav-tab flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition text-slate-300 hover:text-white hover:bg-slate-800">
+          <span>📋 Inventario y Auditoría</span>
+          <span id="badge-reponer-nav" class="hidden px-1.5 py-0.5 text-[10px] font-bold bg-rose-500 text-white rounded-full">0</span>
+        </button>
+        <button type="button" onclick="switchTab('caja')" id="nav-caja" class="nav-tab flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition text-slate-300 hover:text-white hover:bg-slate-800">
+          <span>💰 Cierre de Caja y Fiados</span>
+          <span id="badge-fiados-nav" class="hidden px-1.5 py-0.5 text-[10px] font-bold bg-amber-500 text-slate-950 rounded-full">0</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Contenedor Principal -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+    <!-- ========================================================= -->
+    <!-- MÓDULO 1: RESUMEN DIARIO (DASHBOARD)                      -->
+    <!-- ========================================================= -->
+    <section id="tab-resumen" class="tab-panel active space-y-6">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-bold text-slate-900">Resumen Diario — Bar Licorería "KP"</h2>
+          <p class="text-sm text-slate-500">Indicadores calculados automáticamente desde tus movimientos, fiados e inventario real.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-sm">
+          <label for="dashboard-date-filter" class="text-xs font-semibold text-slate-600">Fecha:</label>
+          <input type="date" id="dashboard-date-filter" onchange="onDashboardDateChange()" class="text-xs sm:text-sm font-medium text-slate-800 focus:outline-none" />
+          <button type="button" onclick="setDashboardToday()" class="px-2.5 py-1 text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-lg transition">Hoy</button>
+          <button type="button" id="btn-dashboard-all" onclick="toggleDashboardAllHistory()" class="px-2.5 py-1 text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 rounded-lg transition">Ver todo el historial</button>
+        </div>
+      </div>
+
+      <!-- 5 Tarjetas KPI -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span id="kpi-ventas-label" class="text-xs font-semibold uppercase tracking-wider text-slate-400">Ventas del Día</span>
+            <span class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm font-bold">S/</span>
+          </div>
+          <p id="kpi-ventas-dia" class="text-2xl font-extrabold text-slate-900 mt-2">S/ 0.00</p>
+          <p id="kpi-ventas-acumulado" class="text-xs text-slate-500 mt-1">Acumulado total: S/ 0.00</p>
+        </div>
+
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span id="kpi-compras-label" class="text-xs font-semibold uppercase tracking-wider text-slate-400">Compras del Día</span>
+            <span class="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center text-sm font-bold">📦</span>
+          </div>
+          <p id="kpi-compras-dia" class="text-2xl font-extrabold text-slate-900 mt-2">S/ 0.00</p>
+          <p id="kpi-compras-acumulado" class="text-xs text-slate-500 mt-1">Acumulado total: S/ 0.00</p>
+        </div>
+
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Ganancia Bruta Real</span>
+            <span class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center text-sm font-bold">📈</span>
+          </div>
+          <p id="kpi-ganancia-dia" class="text-2xl font-extrabold text-indigo-600 mt-2">S/ 0.00</p>
+          <p id="kpi-ganancia-sub" class="text-xs text-slate-500 mt-1">Ventas menos costo de productos</p>
+        </div>
+
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Valorización Stock</span>
+            <span class="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center text-sm font-bold">🏪</span>
+          </div>
+          <p id="kpi-valor-stock" class="text-2xl font-extrabold text-slate-900 mt-2">S/ 0.00</p>
+          <p id="kpi-total-unidades" class="text-xs text-slate-500 mt-1">0 unidades en almacén</p>
+        </div>
+
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm cursor-pointer hover:border-amber-300 transition" onclick="openCreditsSubTab()">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Fiados por Cobrar</span>
+            <span class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center text-sm font-bold">📒</span>
+          </div>
+          <p id="kpi-fiados-total" class="text-2xl font-extrabold text-amber-600 mt-2">S/ 0.00</p>
+          <p id="kpi-fiados-count" class="text-xs text-slate-500 mt-1">0 cuentas pendientes • Ver detalle →</p>
+        </div>
+      </div>
+
+      <!-- Desglose por Método de Pago + Desempeño por Categoría -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <h3 id="payment-breakdown-title" class="text-base font-bold text-slate-900 mb-1">Ingresos por Método de Pago (Fecha Seleccionada)</h3>
+          <p class="text-xs text-slate-500 mb-4">Desglose automático de ventas registradas por canal de cobro.</p>
+          <div id="payment-methods-breakdown" class="grid grid-cols-2 gap-3"></div>
+        </div>
+
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <h3 class="text-base font-bold text-slate-900 mb-1">Desempeño por Categoría (Acumulado)</h3>
+          <p class="text-xs text-slate-500 mb-4">Total vendido y valor de inventario actual por línea de producto.</p>
+          <div class="overflow-x-auto max-h-64 overflow-y-auto">
+            <table class="w-full text-left border-collapse">
+              <thead class="sticky top-0 bg-white">
+                <tr class="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-400">
+                  <th class="py-2">Categoría</th>
+                  <th class="py-2 text-right">Unid. Vendidas</th>
+                  <th class="py-2 text-right">Ventas (S/)</th>
+                  <th class="py-2 text-right">Stock Valorizado</th>
+                </tr>
+              </thead>
+              <tbody id="category-summary-body" class="divide-y divide-slate-100 text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lista Rápida de Productos por Reponer -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+              <span>🚨 Alertas de Reposición (Stock Bajo)</span>
+              <span id="kpi-reponer-badge" class="px-2 py-0.5 text-xs font-extrabold rounded-full bg-rose-100 text-rose-700">0</span>
+            </h3>
+            <p class="text-xs text-slate-500">Productos cuyo stock actual es menor o igual a su stock mínimo configurado.</p>
+          </div>
+          <button type="button" onclick="switchTab('movimientos')" class="self-start sm:self-auto px-3.5 py-2 text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-xl transition">
+            + Registrar Compra
+          </button>
+        </div>
+        <div class="overflow-x-auto max-h-96 overflow-y-auto">
+          <table class="w-full text-left border-collapse">
+            <thead class="sticky top-0 bg-slate-50 z-10">
+              <tr class="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                <th class="py-3 px-4">SKU</th>
+                <th class="py-3 px-4">Producto</th>
+                <th class="py-3 px-4">Presentación</th>
+                <th class="py-3 px-4 text-center">Stock Actual</th>
+                <th class="py-3 px-4 text-center">Stock Mínimo</th>
+                <th class="py-3 px-4 text-right">Costo Unit.</th>
+                <th class="py-3 px-4 text-right">Acción Rápida</th>
+              </tr>
+            </thead>
+            <tbody id="low-stock-body" class="divide-y divide-slate-100 text-sm"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- MÓDULO 2: MOVIMIENTOS (PUNTO DE VENTA Y COMPRAS)          -->
+    <!-- ========================================================= -->
+    <section id="tab-movimientos" class="tab-panel space-y-6">
+      <div>
+        <h2 class="text-xl font-bold text-slate-900">Punto de Venta y Registro de Movimientos</h2>
+        <p class="text-sm text-slate-500">Registra cada venta, ingreso por compra o merma. El stock y las ganancias se actualizan al instante.</p>
+      </div>
+
+      <!-- Formulario Rápido de Movimiento -->
+      <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+        <form id="movement-form" onsubmit="registerMovement(event)" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-2">
+              <label for="mov-date" class="block text-xs font-semibold text-slate-600 mb-1">Fecha *</label>
+              <input type="date" id="mov-date" required class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <div class="lg:col-span-2">
+              <label for="mov-type" class="block text-xs font-semibold text-slate-600 mb-1">Tipo Operación *</label>
+              <select id="mov-type" onchange="onMovementTypeOrProductChange()" required class="w-full px-3 py-2.5 text-sm font-semibold border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-indigo-500">
+                <option value="Venta">🟢 Venta (Salida)</option>
+                <option value="Compra">🔵 Compra (Entrada)</option>
+                <option value="Merma">🔴 Merma / Rotura</option>
+              </select>
+            </div>
+
+            <div class="sm:col-span-2 lg:col-span-4">
+              <label for="mov-product-search" class="block text-xs font-semibold text-slate-600 mb-1">Producto (Buscar o Elegir) *</label>
+              <div class="space-y-1.5">
+                <input type="text" id="mov-product-search" oninput="populateMovementProductSelect()" placeholder="🔍 Filtrar por nombre, SKU o categoría..." class="w-full px-3 py-1.5 text-xs border border-slate-200 bg-slate-50 rounded-lg focus:bg-white focus:ring-2 focus:ring-indigo-500" />
+                <select id="mov-product" onchange="onMovementTypeOrProductChange()" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-indigo-500"></select>
+              </div>
+            </div>
+
+            <div class="lg:col-span-2">
+              <label for="mov-qty" class="block text-xs font-semibold text-slate-600 mb-1">Cantidad *</label>
+              <input type="number" id="mov-qty" min="1" step="1" value="1" oninput="updateMovementTotalsOnly()" required class="w-full px-3 py-2.5 text-sm font-bold border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <div class="lg:col-span-2">
+              <label for="mov-payment" class="block text-xs font-semibold text-slate-600 mb-1">Método Pago / Nota *</label>
+              <select id="mov-payment" onchange="onMovementPaymentChange()" class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-indigo-500">
+                <option value="Efectivo">Efectivo</option>
+                <option value="Yape">Yape</option>
+                <option value="Plin">Plin</option>
+                <option value="Tarjeta/POS">Tarjeta / POS</option>
+                <option value="Fiado / Crédito">📒 Fiado / Crédito</option>
+                <option value="Proveedor / Factura">Proveedor / Factura</option>
+                <option value="Botella rota / Cortesía">Botella rota / Cortesía</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Campo condicional si selecciona Fiado / Crédito directamente en Venta -->
+          <div id="mov-credit-client-box" class="hidden grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-amber-50 border border-amber-200 rounded-xl">
+            <div>
+              <label for="mov-credit-client" class="block text-xs font-bold text-amber-900 mb-1">Nombre del Cliente (Fiado) *</label>
+              <input type="text" id="mov-credit-client" placeholder="Ej. Juan Pérez (Mesa 2 / Vecino)" class="w-full px-3 py-2 text-sm border border-amber-300 bg-white rounded-xl focus:ring-2 focus:ring-amber-500" />
+            </div>
+            <div>
+              <label for="mov-credit-phone" class="block text-xs font-bold text-amber-900 mb-1">Teléfono / Referencia (Opcional)</label>
+              <input type="text" id="mov-credit-phone" placeholder="Ej. 987 654 321 — Paga el sábado" class="w-full px-3 py-2 text-sm border border-amber-300 bg-white rounded-xl focus:ring-2 focus:ring-amber-500" />
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-3 border-t border-slate-100 bg-slate-50/70 -mx-5 -mb-5 px-5 py-3.5 rounded-b-2xl">
+            <div class="flex flex-wrap items-center gap-4 text-sm">
+              <div>
+                <span class="text-slate-500 text-xs block">Stock Disponible:</span>
+                <span id="mov-preview-stock" class="font-bold text-slate-800">0 unid.</span>
+              </div>
+              <div class="h-7 w-px bg-slate-200"></div>
+              <div>
+                <label for="mov-unit-price-input" id="mov-unit-price-label" class="text-slate-500 text-xs block">Precio Unit. (S/):</label>
+                <input type="number" id="mov-unit-price-input" step="0.01" min="0" oninput="updateMovementTotalsOnly()" class="w-28 px-2.5 py-1 text-sm font-bold text-slate-900 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div class="h-7 w-px bg-slate-200"></div>
+              <div>
+                <span class="text-slate-500 text-xs block">Total Operación:</span>
+                <span id="mov-preview-total" class="text-lg font-extrabold text-indigo-600">S/ 0.00</span>
+              </div>
+              <div id="mov-stock-warning" class="hidden text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-lg">
+                ⚠️ Stock insuficiente para esta salida
+              </div>
+            </div>
+
+            <button type="submit" id="mov-submit-btn" class="px-6 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition shrink-0">
+              + Registrar Movimiento
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Historial de Movimientos con Filtros Combinables -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Historial de Movimientos</h3>
+            <p id="mov-filter-count" class="text-xs text-slate-500">Mostrando 0 registros</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="filter-mov-type" onchange="renderMovementsTable()" class="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-xl bg-white">
+              <option value="ALL">Todos los tipos</option>
+              <option value="Venta">Solo Ventas</option>
+              <option value="Compra">Solo Compras</option>
+              <option value="Merma">Solo Mermas</option>
+            </select>
+            <select id="filter-mov-payment" onchange="renderMovementsTable()" class="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-xl bg-white">
+              <option value="ALL">Todos los métodos</option>
+              <option value="Efectivo">Efectivo</option>
+              <option value="Yape">Yape</option>
+              <option value="Plin">Plin</option>
+              <option value="Tarjeta/POS">Tarjeta / POS</option>
+              <option value="Fiado / Crédito">Fiado / Crédito</option>
+              <option value="Proveedor / Factura">Proveedor / Factura</option>
+              <option value="Botella rota / Cortesía">Botella rota / Cortesía</option>
+            </select>
+            <input type="date" id="filter-mov-date" onchange="renderMovementsTable()" title="Filtrar por fecha" class="px-3 py-1.5 text-xs border border-slate-300 rounded-xl bg-white" />
+            <input type="text" id="filter-mov-search" oninput="renderMovementsTable()" placeholder="Buscar SKU o producto..." class="px-3 py-1.5 text-xs border border-slate-300 rounded-xl" />
+            <button type="button" onclick="clearMovementFilters()" class="px-3 py-1.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+              Limpiar filtros
+            </button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                <th class="py-3 px-4">Fecha</th>
+                <th class="py-3 px-4">Tipo</th>
+                <th class="py-3 px-4">SKU</th>
+                <th class="py-3 px-4">Producto</th>
+                <th class="py-3 px-4 text-center">Cant.</th>
+                <th class="py-3 px-4 text-right">Valor Unit.</th>
+                <th class="py-3 px-4 text-right">Total (S/)</th>
+                <th class="py-3 px-4">Pago / Nota</th>
+                <th class="py-3 px-4 text-center">Acción</th>
+              </tr>
+            </thead>
+            <tbody id="movements-table-body" class="divide-y divide-slate-100 text-sm"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- MÓDULO 3: INVENTARIO Y AUDITORÍA (2 SUB-VISTAS)           -->
+    <!-- ========================================================= -->
+    <section id="tab-inventario" class="tab-panel space-y-6">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-bold text-slate-900">Inventario y Auditoría Física</h2>
+          <p class="text-sm text-slate-500">Administra el catálogo maestro de bebidas y realiza el conteo físico de botellas.</p>
+        </div>
+
+        <!-- Selector de Sub-vista -->
+        <div class="inline-flex p-1 bg-slate-200/80 rounded-xl self-start sm:self-auto">
+          <button type="button" id="subnav-catalogo" onclick="switchInventorySubTab('catalogo')" class="px-4 py-2 text-xs sm:text-sm font-bold rounded-lg bg-white text-indigo-700 shadow-sm transition">
+            📦 Catálogo Maestro
+          </button>
+          <button type="button" id="subnav-auditoria" onclick="switchInventorySubTab('auditoria')" class="px-4 py-2 text-xs sm:text-sm font-bold rounded-lg text-slate-600 hover:text-slate-900 transition">
+            🔍 Auditoría Física
+          </button>
+        </div>
+      </div>
+
+      <!-- SUB-VISTA 3A: CATÁLOGO MAESTRO -->
+      <div id="subtab-catalogo" class="sub-panel active space-y-4">
+        <div class="flex flex-col sm:flex-row gap-3 justify-between bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex-1 flex flex-col sm:flex-row gap-2">
+            <input type="text" id="inv-search" oninput="renderInventoryTable()" placeholder="Buscar por nombre, presentación o código SKU..." class="flex-1 px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+            <select id="inv-category-filter" onchange="renderInventoryTable()" class="px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
+              <option value="ALL">Todas las categorías</option>
+            </select>
+            <select id="inv-status-filter" onchange="renderInventoryTable()" class="px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
+              <option value="ALL">Todos los estados</option>
+              <option value="REPONER">⚠️ Solo Reponer</option>
+              <option value="OK">✅ Solo OK</option>
+              <option value="SIN_COSTO">🟡 Sin Costo S/ 0.00</option>
+            </select>
+            <button type="button" onclick="clearInventoryFilters()" class="px-3 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+              Limpiar
+            </button>
+          </div>
+          <button type="button" onclick="openNewProductModal()" class="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+            <span>Nuevo Producto</span>
+          </button>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-2.5 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span id="inv-showing-count">Mostrando 64 de 64 productos</span>
+            <span>💡 Haz clic en el lápiz para editar precios, stock actual o completar costos en <strong class="text-amber-700">S/ 0.00</strong></span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                  <th class="py-3 px-3">SKU</th>
+                  <th class="py-3 px-3">Producto</th>
+                  <th class="py-3 px-3">Categoría</th>
+                  <th class="py-3 px-3">Presentación</th>
+                  <th class="py-3 px-3 text-right">Costo (S/)</th>
+                  <th class="py-3 px-3 text-right">Precio (S/)</th>
+                  <th class="py-3 px-3 text-center">Inicial</th>
+                  <th class="py-3 px-3 text-center text-blue-600">Entradas</th>
+                  <th class="py-3 px-3 text-center text-amber-600">Salidas</th>
+                  <th class="py-3 px-3 text-center font-extrabold text-slate-800">Stock Actual</th>
+                  <th class="py-3 px-3 text-center">Mínimo</th>
+                  <th class="py-3 px-3 text-center">Estado</th>
+                  <th class="py-3 px-3 text-right">Valorización</th>
+                  <th class="py-3 px-3 text-center">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="inventory-table-body" class="divide-y divide-slate-100 text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-VISTA 3B: AUDITORÍA FÍSICA -->
+      <div id="subtab-auditoria" class="sub-panel space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <span class="text-xs font-semibold uppercase text-slate-400">Productos Auditados</span>
+            <p id="audit-count-checked" class="text-2xl font-extrabold text-slate-900 mt-1">0 / 64</p>
+          </div>
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <span class="text-xs font-semibold uppercase text-slate-400">Diferencia en Unidades</span>
+            <p id="audit-total-units" class="text-2xl font-extrabold text-slate-900 mt-1">0 unid.</p>
+          </div>
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <span class="text-xs font-semibold uppercase text-slate-400">Impacto Valorizado (al Costo)</span>
+            <p id="audit-total-value" class="text-2xl font-extrabold text-slate-900 mt-1">S/ 0.00</p>
+          </div>
+        </div>
+
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col lg:flex-row justify-between gap-3">
+          <div class="flex flex-1 flex-col sm:flex-row gap-2">
+            <input type="text" id="audit-search" oninput="renderAuditTable()" placeholder="Buscar producto o SKU para auditar..." class="flex-1 px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+            <select id="audit-category-filter" onchange="renderAuditTable()" class="px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
+              <option value="ALL">Todas las categorías</option>
+            </select>
+            <button type="button" onclick="clearAuditFilters()" class="px-3 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+              Limpiar
+            </button>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="resetAuditInputs()" class="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition">
+              Reiniciar Conteos
+            </button>
+            <button type="button" onclick="promptApplyAuditAdjustments()" class="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition">
+              Aplicar Ajustes al Inventario
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                  <th class="py-3 px-4">SKU</th>
+                  <th class="py-3 px-4">Producto</th>
+                  <th class="py-3 px-4">Categoría</th>
+                  <th class="py-3 px-4 text-center">Stock Sistema</th>
+                  <th class="py-3 px-4 text-center w-36">Conteo Físico Real</th>
+                  <th class="py-3 px-4 text-center">Diferencia Unid.</th>
+                  <th class="py-3 px-4 text-right">Dif. Valorizada (S/)</th>
+                  <th class="py-3 px-4 text-center">Estado</th>
+                </tr>
+              </thead>
+              <tbody id="audit-table-body" class="divide-y divide-slate-100 text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- MÓDULO 4: CIERRE DE CAJA Y CONTROL DE FIADOS (2 SUB-VISTAS) -->
+    <!-- ========================================================= -->
+    <section id="tab-caja" class="tab-panel space-y-6">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-bold text-slate-900">Cierre de Caja y Control de Fiados</h2>
+          <p class="text-sm text-slate-500">Realiza el arqueo diario con impresión de ticket y lleva el registro de clientes con cuentas pendientes.</p>
+        </div>
+
+        <!-- Selector de Sub-vista en Módulo 4 -->
+        <div class="inline-flex p-1 bg-slate-200/80 rounded-xl self-start sm:self-auto">
+          <button type="button" id="subnav-arqueo" onclick="switchCajaSubTab('arqueo')" class="px-4 py-2 text-xs sm:text-sm font-bold rounded-lg bg-white text-indigo-700 shadow-sm transition">
+            💰 Arqueo de Turno
+          </button>
+          <button type="button" id="subnav-fiados" onclick="switchCajaSubTab('fiados')" class="px-4 py-2 text-xs sm:text-sm font-bold rounded-lg text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5">
+            <span>📒 Fiados / Por Cobrar</span>
+            <span id="subbadge-fiados" class="hidden px-1.5 py-0.5 text-[10px] font-extrabold bg-amber-500 text-slate-950 rounded-full">0</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- SUB-VISTA 4A: ARQUEO DE TURNO E IMPRESIÓN DE TICKET -->
+      <div id="subtab-arqueo" class="sub-panel active space-y-6">
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <button type="button" onclick="fillCashFromSystem()" class="px-3.5 py-2 text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-xl transition">
+            ⚡ Copiar montos del sistema
+          </button>
+          <button type="button" onclick="openCurrentPreviewTicket()" class="px-3.5 py-2 text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 rounded-xl transition">
+            🖨️ Vista Previa / Imprimir Ticket Actual
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-7 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <form id="cash-close-form" onsubmit="saveCashClose(event)" class="space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label for="caja-date" class="block text-xs font-semibold text-slate-600 mb-1">Fecha del Turno *</label>
+                  <input type="date" id="caja-date" onchange="calculateCashClosePreview()" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+                </div>
+                <div>
+                  <label for="caja-cashier" class="block text-xs font-semibold text-slate-600 mb-1">Turno / Cajero Responsable *</label>
+                  <input type="text" id="caja-cashier" required placeholder="Ej. Turno Noche - Carlos" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                <div>
+                  <label for="caja-initial" class="block text-xs font-semibold text-slate-600 mb-1">Saldo Inicial / Sencillo (S/) *</label>
+                  <input type="number" id="caja-initial" step="0.01" min="0" value="100.00" oninput="calculateCashClosePreview()" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+                </div>
+                <div>
+                  <label for="caja-expenses" class="block text-xs font-semibold text-slate-600 mb-1">Salidas / Gastos Menores de Caja (S/)</label>
+                  <input type="number" id="caja-expenses" step="0.01" min="0" value="0.00" oninput="calculateCashClosePreview()" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+                </div>
+              </div>
+
+              <div class="border-t border-slate-100 pt-4">
+                <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Conteo Físico Real al Cerrar</h4>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label for="caja-real-cash" class="block text-xs font-semibold text-slate-600 mb-1">Efectivo Contado (S/)</label>
+                    <input type="number" id="caja-real-cash" step="0.01" min="0" value="0.00" oninput="calculateCashClosePreview()" required class="w-full px-3 py-2 text-sm font-bold border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+                  </div>
+                  <div>
+                    <label for="caja-real-yape" class="block text-xs font-semibold text-slate-600 mb-1">Yape Recibido (S/)</label>
+                    <input type="number" id="caja-real-yape" step="0.01" min="0" value="0.00" oninput="calculateCashClosePreview()" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+                  </div>
+                  <div>
+                    <label for="caja-real-plin" class="block text-xs font-semibold text-slate-600 mb-1">Plin Recibido (S/)</label>
+                    <input type="number" id="caja-real-plin" step="0.01" min="0" value="0.00" oninput="calculateCashClosePreview()" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+                  </div>
+                  <div>
+                    <label for="caja-real-pos" class="block text-xs font-semibold text-slate-600 mb-1">Tarjeta / POS (S/)</label>
+                    <input type="number" id="caja-real-pos" step="0.01" min="0" value="0.00" oninput="calculateCashClosePreview()" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label for="caja-notes" class="block text-xs font-semibold text-slate-600 mb-1">Observaciones del Cierre (Opcional)</label>
+                <input type="text" id="caja-notes" placeholder="Ej. Se pagó S/ 10 de hielo con caja chica" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+              </div>
+
+              <div class="pt-2 flex flex-wrap justify-end gap-2">
+                <button type="button" onclick="openCurrentPreviewTicket()" class="px-4 py-2.5 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+                  🖨️ Imprimir Ticket
+                </button>
+                <button type="submit" class="px-5 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition">
+                  Guardar Cierre de Caja
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Panel Comparativo del Sistema -->
+          <div class="lg:col-span-5 bg-slate-900 text-white p-5 rounded-2xl shadow-md flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                <h3 class="text-base font-bold">Resumen Automático del Sistema</h3>
+                <span id="caja-status-badge" class="px-2.5 py-1 rounded-full text-xs font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">CUADRADO</span>
+              </div>
+
+              <div class="mt-4 space-y-2.5 text-sm">
+                <div class="flex justify-between text-slate-300">
+                  <span>Ventas Sistema — Efectivo:</span>
+                  <span id="sys-cash-sales" class="font-semibold text-white">S/ 0.00</span>
+                </div>
+                <div class="flex justify-between text-slate-300">
+                  <span>Ventas Sistema — Yape:</span>
+                  <span id="sys-yape-sales" class="font-semibold text-white">S/ 0.00</span>
+                </div>
+                <div class="flex justify-between text-slate-300">
+                  <span>Ventas Sistema — Plin:</span>
+                  <span id="sys-plin-sales" class="font-semibold text-white">S/ 0.00</span>
+                </div>
+                <div class="flex justify-between text-slate-300">
+                  <span>Ventas Sistema — Tarjeta/POS:</span>
+                  <span id="sys-pos-sales" class="font-semibold text-white">S/ 0.00</span>
+                </div>
+                <div class="flex justify-between text-amber-300/90 text-xs pt-1">
+                  <span>Ventas Fiadas del Día (No entran a caja):</span>
+                  <span id="sys-credit-sales" class="font-semibold">S/ 0.00</span>
+                </div>
+
+                <div class="pt-3 border-t border-slate-800 flex justify-between text-slate-300">
+                  <span>Efectivo Esperado en Gaveta:</span>
+                  <span id="sys-expected-cash" class="font-bold text-indigo-300">S/ 100.00</span>
+                </div>
+                <div class="flex justify-between text-slate-300">
+                  <span>Total General Esperado (Todos):</span>
+                  <span id="sys-expected-total" class="font-bold text-white">S/ 100.00</span>
+                </div>
+                <div class="flex justify-between text-slate-300">
+                  <span>Total Contado Real (Todos):</span>
+                  <span id="sys-counted-total" class="font-bold text-white">S/ 0.00</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="mt-6 p-4 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-between">
+              <div>
+                <span class="text-xs uppercase tracking-wider text-slate-400 block">Diferencia Total</span>
+                <span class="text-[11px] text-slate-400">(Contado Real - Esperado)</span>
+              </div>
+              <span id="caja-diff-amount" class="text-2xl font-extrabold text-emerald-400">S/ 0.00</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Historial de Cierres de Caja -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-slate-100">
+            <h3 class="text-base font-bold text-slate-900">Historial de Cierres de Caja</h3>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                  <th class="py-3 px-4">Fecha</th>
+                  <th class="py-3 px-4">Turno / Cajero</th>
+                  <th class="py-3 px-4 text-right">Saldo Ini.</th>
+                  <th class="py-3 px-4 text-right">Ventas Sist.</th>
+                  <th class="py-3 px-4 text-right">Esperado Total</th>
+                  <th class="py-3 px-4 text-right">Contado Real</th>
+                  <th class="py-3 px-4 text-right">Diferencia</th>
+                  <th class="py-3 px-4 text-center">Estado</th>
+                  <th class="py-3 px-4 text-center">Ticket / Acción</th>
+                </tr>
+              </thead>
+              <tbody id="cash-history-body" class="divide-y divide-slate-100 text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-VISTA 4B: CONTROL DE FIADOS / CUENTAS POR COBRAR -->
+      <div id="subtab-fiados" class="sub-panel space-y-6">
+        <!-- Resumen KPI de Fiados -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <span class="text-xs font-semibold uppercase text-slate-400">Saldo Pendiente por Cobrar</span>
+            <p id="credits-pending-sum" class="text-2xl font-extrabold text-amber-600 mt-1">S/ 0.00</p>
+          </div>
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <span class="text-xs font-semibold uppercase text-slate-400">Clientes con Cuenta Activa</span>
+            <p id="credits-pending-count" class="text-2xl font-extrabold text-slate-900 mt-1">0 cuentas</p>
+          </div>
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <span class="text-xs font-semibold uppercase text-slate-400">Total Recuperado (Pagados)</span>
+            <p id="credits-paid-sum" class="text-2xl font-extrabold text-emerald-600 mt-1">S/ 0.00</p>
+          </div>
+        </div>
+
+        <!-- Formulario para Registrar Nuevo Fiado -->
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <h3 class="text-base font-bold text-slate-900 mb-1">Registrar Venta Fiada / Crédito en Mostrador</h3>
+          <p class="text-xs text-slate-500 mb-4">Anota créditos otorgados a clientes frecuentes para llevar control hasta que cancelen su cuenta.</p>
+          <form id="credit-form" onsubmit="addCreditRecord(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+            <div class="lg:col-span-2">
+              <label for="cred-date" class="block text-xs font-semibold text-slate-600 mb-1">Fecha *</label>
+              <input type="date" id="cred-date" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div class="lg:col-span-3">
+              <label for="cred-client" class="block text-xs font-semibold text-slate-600 mb-1">Nombre del Cliente *</label>
+              <input type="text" id="cred-client" required placeholder="Ej. Carlos Mendoza" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div class="lg:col-span-2">
+              <label for="cred-phone" class="block text-xs font-semibold text-slate-600 mb-1">Teléfono (Opcional)</label>
+              <input type="text" id="cred-phone" placeholder="Ej. 999 888 777" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div class="lg:col-span-2">
+              <label for="cred-amount" class="block text-xs font-semibold text-slate-600 mb-1">Monto Fiado (S/) *</label>
+              <input type="number" id="cred-amount" step="0.01" min="0.10" required placeholder="0.00" class="w-full px-3 py-2 text-sm font-bold border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div class="lg:col-span-3">
+              <label for="cred-detail" class="block text-xs font-semibold text-slate-600 mb-1">Detalle / Consumo *</label>
+              <input type="text" id="cred-detail" required placeholder="Ej. 2 Cervezas Corona + 1 Cigarro" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div class="sm:col-span-2 lg:col-span-12 flex justify-end pt-1">
+              <button type="submit" class="px-5 py-2.5 text-sm font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl shadow-sm transition">
+                📒 Registrar Fiado
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Tabla de Cuentas por Cobrar -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Lista de Cuentas Fiadas</h3>
+              <p class="text-xs text-slate-500">Marca cada cuenta como pagada cuando el cliente cancele su deuda.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <select id="filter-cred-status" onchange="renderCreditsTable()" class="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-xl bg-white">
+                <option value="ALL">Todos los estados</option>
+                <option value="PENDIENTE" selected>🟡 Solo Pendientes</option>
+                <option value="PAGADO">✅ Solo Pagados</option>
+              </select>
+              <input type="text" id="filter-cred-search" oninput="renderCreditsTable()" placeholder="Buscar cliente o detalle..." class="px-3 py-1.5 text-xs border border-slate-300 rounded-xl" />
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                  <th class="py-3 px-4">Fecha</th>
+                  <th class="py-3 px-4">Cliente</th>
+                  <th class="py-3 px-4">Teléfono</th>
+                  <th class="py-3 px-4">Detalle</th>
+                  <th class="py-3 px-4 text-right">Monto (S/)</th>
+                  <th class="py-3 px-4 text-center">Estado</th>
+                  <th class="py-3 px-4 text-center">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="credits-table-body" class="divide-y divide-slate-100 text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Pie de página -->
+  <footer class="bg-white border-t border-slate-200 py-4 mt-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <span>Bar Licorería "KP" — Sistema de Control de Inventario, Ventas y Caja</span>
+      <span>Guardado automático en tu navegador (localStorage) • Moneda: Soles (S/)</span>
+    </div>
+  </footer>
+
+  <script>
+    const STORAGE_KEY = 'bar_licoreria_kp_data_v1';
+    let dashboardAllHistory = false;
+
+    function getTodayISO() {
+      const now = new Date();
+      const offset = now.getTimezoneOffset() * 60000;
+      return new Date(now - offset).toISOString().split('T')[0];
+    }
+
+    function escapeHTML(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function getDefaultProducts() {
+      return [
+        {"id":"p1","sku":"SKU-001","name":"WISKY JACK DANIELS","category":"Whisky","presentation":"750 ml","cost":90.3,"price":150.0,"initialStock":3,"minStock":3},
+        {"id":"p2","sku":"SKU-002","name":"WISKY BALLANTINES","category":"Whisky","presentation":"700 ml","cost":0.0,"price":85.0,"initialStock":2,"minStock":3},
+        {"id":"p3","sku":"SKU-003","name":"WISKY JAGERMEISTER","category":"Whisky","presentation":"700 ml","cost":62.0,"price":100.0,"initialStock":3,"minStock":3},
+        {"id":"p4","sku":"SKU-004","name":"WISKY OLD SMUGGLER","category":"Whisky","presentation":"750 ml","cost":25.0,"price":40.0,"initialStock":2,"minStock":3},
+        {"id":"p5","sku":"SKU-005","name":"WISKY BLACK LABEL","category":"Whisky","presentation":"750 ml","cost":93.0,"price":150.0,"initialStock":4,"minStock":3},
+        {"id":"p6","sku":"SKU-006","name":"WISKY RED LABEL","category":"Whisky","presentation":"750 ml","cost":39.3,"price":70.0,"initialStock":3,"minStock":3},
+        {"id":"p7","sku":"SKU-007","name":"WISKY JAMES ALEXANDER","category":"Whisky","presentation":"750 ml","cost":0.0,"price":50.0,"initialStock":0,"minStock":3},
+        {"id":"p8","sku":"SKU-008","name":"WISKY OLD TIME","category":"Whisky","presentation":"750 ml","cost":0.0,"price":50.0,"initialStock":0,"minStock":3},
+        {"id":"p9","sku":"SKU-009","name":"RON FLOR DE CAÑA 4 AÑOS","category":"Ron","presentation":"750 ml","cost":36.11,"price":61.0,"initialStock":15,"minStock":3},
+        {"id":"p10","sku":"SKU-010","name":"RON FLOR DE CAÑA 5 AÑOS","category":"Ron","presentation":"750 ml","cost":44.77,"price":80.0,"initialStock":3,"minStock":3},
+        {"id":"p11","sku":"SKU-011","name":"RON FLOR DE CAÑA SPRESSO","category":"Ron","presentation":"750 ml","cost":52.0,"price":90.0,"initialStock":1,"minStock":3},
+        {"id":"p12","sku":"SKU-012","name":"RON FLOR DE CAÑA BLANCO","category":"Ron","presentation":"750 ml","cost":0.0,"price":70.0,"initialStock":0,"minStock":3},
+        {"id":"p13","sku":"SKU-013","name":"RON CARTAVIO BLACK750 ML","category":"Ron","presentation":"750 ml","cost":22.14,"price":41.0,"initialStock":7,"minStock":3},
+        {"id":"p14","sku":"SKU-014","name":"RON CARTAVIO SELECTO","category":"Ron","presentation":"750 ml","cost":28.8,"price":50.0,"initialStock":3,"minStock":3},
+        {"id":"p15","sku":"SKU-015","name":"RON CABO BLANCO","category":"Ron","presentation":"750 ml","cost":0.0,"price":40.0,"initialStock":0,"minStock":3},
+        {"id":"p16","sku":"SKU-016","name":"RON CARTAVIO CHATA","category":"Ron","presentation":"750 ml","cost":8.8,"price":12.0,"initialStock":0,"minStock":3},
+        {"id":"p17","sku":"SKU-017","name":"RON KINSTON62","category":"Ron","presentation":"200 ml","cost":7.0,"price":10.0,"initialStock":2,"minStock":3},
+        {"id":"p18","sku":"SKU-018","name":"VINO CASILLERO DEL DIABLO","category":"Vinos y Espumantes","presentation":"750 ml","cost":29.6,"price":80.0,"initialStock":3,"minStock":3},
+        {"id":"p19","sku":"SKU-019","name":"VINO FRONTERA","category":"Vinos y Espumantes","presentation":"750 ml","cost":17.2,"price":50.0,"initialStock":3,"minStock":3},
+        {"id":"p20","sku":"SKU-020","name":"VINO RESERVADO","category":"Vinos y Espumantes","presentation":"750 ml","cost":17.2,"price":50.0,"initialStock":3,"minStock":3},
+        {"id":"p21","sku":"SKU-021","name":"VINO BORGOÑA","category":"Vinos y Espumantes","presentation":"750 ml","cost":12.6,"price":25.0,"initialStock":6,"minStock":3},
+        {"id":"p22","sku":"SKU-022","name":"VINO GRAN ROSE","category":"Vinos y Espumantes","presentation":"750 ml","cost":12.65,"price":25.0,"initialStock":16,"minStock":3},
+        {"id":"p23","sku":"SKU-023","name":"VINO GRAN ROSE SELECTO","category":"Vinos y Espumantes","presentation":"750 ml","cost":12.9,"price":30.0,"initialStock":15,"minStock":3},
+        {"id":"p24","sku":"SKU-024","name":"VINO QUEIROLO TUYO","category":"Vinos y Espumantes","presentation":"750 ml","cost":13.25,"price":25.0,"initialStock":6,"minStock":3},
+        {"id":"p25","sku":"SKU-025","name":"VINO RICADONA","category":"Vinos y Espumantes","presentation":"750 ml","cost":42.0,"price":70.0,"initialStock":3,"minStock":3},
+        {"id":"p26","sku":"SKU-026","name":"VINO VIÑA SOMILLE","category":"Vinos y Espumantes","presentation":"750 ml","cost":18.0,"price":25.0,"initialStock":4,"minStock":3},
+        {"id":"p27","sku":"SKU-027","name":"CHAMPAGNE GOLDEN","category":"Vinos y Espumantes","presentation":"750 ml","cost":35.2,"price":60.0,"initialStock":2,"minStock":3},
+        {"id":"p28","sku":"SKU-028","name":"TEQUILA JOSE CUERVO","category":"Vodka / Tequila","presentation":"750 ml","cost":0.0,"price":90.0,"initialStock":4,"minStock":3},
+        {"id":"p29","sku":"SKU-029","name":"VODKA RUSSKAYA","category":"Vodka / Tequila","presentation":"750 ml","cost":0.0,"price":30.0,"initialStock":2,"minStock":3},
+        {"id":"p30","sku":"SKU-030","name":"VODKA RUSSKAYA GRANDE","category":"Vodka / Tequila","presentation":"750 ml","cost":0.0,"price":50.0,"initialStock":1,"minStock":3},
+        {"id":"p31","sku":"SKU-031","name":"VODKA MONTANOK","category":"Vodka / Tequila","presentation":"750 ml","cost":0.0,"price":25.0,"initialStock":1,"minStock":3},
+        {"id":"p32","sku":"SKU-032","name":"PISCO PORTON","category":"Pisco","presentation":"750 ml","cost":72.4,"price":130.0,"initialStock":7,"minStock":3},
+        {"id":"p33","sku":"SKU-033","name":"PISCO BOTIJA","category":"Pisco","presentation":"700 ml","cost":0.0,"price":40.0,"initialStock":9,"minStock":3},
+        {"id":"p34","sku":"SKU-034","name":"PISCO 4 GALLOS","category":"Pisco","presentation":"700 ml","cost":0.0,"price":65.0,"initialStock":7,"minStock":3},
+        {"id":"p35","sku":"SKU-035","name":"PISCO 4 GALLOS MOSTO VRD LUZ","category":"Pisco","presentation":"700 ml","cost":65.1,"price":100.0,"initialStock":3,"minStock":3},
+        {"id":"p36","sku":"SKU-036","name":"PISCO 4 GALLOS MOUTRO VERDE","category":"Pisco","presentation":"700 ml","cost":0.0,"price":80.0,"initialStock":2,"minStock":3},
+        {"id":"p37","sku":"SKU-037","name":"PISCO QUEIROLO","category":"Pisco","presentation":"750 ml","cost":0.0,"price":35.0,"initialStock":6,"minStock":3},
+        {"id":"p38","sku":"SKU-038","name":"PISCO POZO SANTO","category":"Pisco","presentation":"750 ml","cost":0.0,"price":30.0,"initialStock":1,"minStock":3},
+        {"id":"p39","sku":"SKU-039","name":"PISCO SOUR","category":"Pisco","presentation":"700 ml","cost":16.99,"price":30.0,"initialStock":14,"minStock":3},
+        {"id":"p40","sku":"SKU-040","name":"PISCO CARAS","category":"Pisco","presentation":"750 ml","cost":0.0,"price":130.0,"initialStock":1,"minStock":3},
+        {"id":"p41","sku":"SKU-041","name":"PISCO CHILCANOS","category":"Pisco","presentation":"275 ml","cost":5.2,"price":8.0,"initialStock":22,"minStock":3},
+        {"id":"p42","sku":"SKU-042","name":"PISCO TIGRE","category":"Pisco","presentation":"750 ml","cost":0.0,"price":130.0,"initialStock":1,"minStock":3},
+        {"id":"p43","sku":"SKU-043","name":"COCTEL BAILEYS","category":"Cocteles y RTD","presentation":"750 ml","cost":0.0,"price":55.0,"initialStock":2,"minStock":3},
+        {"id":"p44","sku":"SKU-044","name":"COCTEL FRENCHETTIS","category":"Cocteles y RTD","presentation":"750 ml","cost":17.2,"price":35.0,"initialStock":7,"minStock":3},
+        {"id":"p45","sku":"SKU-045","name":"DRINK FOUR LOKO","category":"Cocteles y RTD","presentation":"473 ml","cost":9.1,"price":13.0,"initialStock":28,"minStock":3},
+        {"id":"p46","sku":"SKU-046","name":"DRINK HIT","category":"Cocteles y RTD","presentation":"355 ml","cost":6.5,"price":9.0,"initialStock":1,"minStock":3},
+        {"id":"p47","sku":"SKU-047","name":"CERVEZA HEINIKEN","category":"Cervezas","presentation":"600 ml","cost":0.0,"price":9.0,"initialStock":0,"minStock":6},
+        {"id":"p48","sku":"SKU-048","name":"CERVEZA CRISTAL","category":"Cervezas","presentation":"650 ml","cost":6.6,"price":9.0,"initialStock":0,"minStock":6},
+        {"id":"p49","sku":"SKU-049","name":"CERVEZA CORONA","category":"Cervezas","presentation":"330 ml","cost":7.0,"price":10.0,"initialStock":15,"minStock":6},
+        {"id":"p50","sku":"SKU-050","name":"CERVEZA PILSEN","category":"Cervezas","presentation":"630 ml","cost":6.6,"price":9.0,"initialStock":0,"minStock":6},
+        {"id":"p51","sku":"SKU-051","name":"CERVEZA PILSEN EN LATA GRAND","category":"Cervezas","presentation":"473 ml","cost":0.0,"price":7.5,"initialStock":8,"minStock":6},
+        {"id":"p52","sku":"SKU-052","name":"CERVEZA PILSEN EN LATA","category":"Cervezas","presentation":"355 ml","cost":0.0,"price":6.0,"initialStock":12,"minStock":6},
+        {"id":"p53","sku":"SKU-053","name":"CERVEZA CUSQUEÑA TRIGO","category":"Cervezas","presentation":"620 ml","cost":0.0,"price":10.0,"initialStock":0,"minStock":6},
+        {"id":"p54","sku":"SKU-054","name":"CIGARRO LUKY","category":"Cigarros","presentation":"Unidad / Cajetilla","cost":0.5,"price":2.0,"initialStock":188,"minStock":20},
+        {"id":"p55","sku":"SKU-055","name":"AGUA SAN LUIS","category":"Bebidas y Mezcladores","presentation":"500 ml","cost":0.0,"price":3.0,"initialStock":16,"minStock":6},
+        {"id":"p56","sku":"SKU-056","name":"AGUA SAN CARLOS","category":"Bebidas y Mezcladores","presentation":"750 ml","cost":0.0,"price":2.0,"initialStock":0,"minStock":6},
+        {"id":"p57","sku":"SKU-057","name":"GASEOSA COCA COLA","category":"Bebidas y Mezcladores","presentation":"500 ml","cost":2.5,"price":4.0,"initialStock":15,"minStock":6},
+        {"id":"p58","sku":"SKU-058","name":"GASEOSA INKA COLA","category":"Bebidas y Mezcladores","presentation":"500 ml","cost":2.5,"price":4.0,"initialStock":11,"minStock":6},
+        {"id":"p59","sku":"SKU-059","name":"GASEOSA SPRITE","category":"Bebidas y Mezcladores","presentation":"1 l","cost":0.0,"price":8.0,"initialStock":0,"minStock":6},
+        {"id":"p60","sku":"SKU-060","name":"GASEOSA GUARANA","category":"Bebidas y Mezcladores","presentation":"250 ml","cost":0.0,"price":2.0,"initialStock":0,"minStock":6},
+        {"id":"p61","sku":"SKU-061","name":"GASEOSA EVERVESS","category":"Bebidas y Mezcladores","presentation":"1 l","cost":5.06,"price":8.0,"initialStock":3,"minStock":6},
+        {"id":"p62","sku":"SKU-062","name":"ENERGIZANTE RD BULL","category":"Bebidas y Mezcladores","presentation":"250 ml","cost":7.22,"price":10.0,"initialStock":14,"minStock":6},
+        {"id":"p63","sku":"SKU-063","name":"ENERGIZANTE BRITVIL","category":"Bebidas y Mezcladores","presentation":"Unidad estándar","cost":3.8,"price":6.0,"initialStock":2,"minStock":6},
+        {"id":"p64","sku":"SKU-064","name":"MIKS","category":"Cocteles y RTD","presentation":"355 ml","cost":4.47,"price":7.0,"initialStock":5,"minStock":3}
+      ];
+    }
+
+    let appState = {
+      products: [],
+      movements: [],
+      cashCloses: [],
+      credits: [],
+      auditCounts: {}
+    };
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('licorcontrol_data_real_v2');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          appState.products = Array.isArray(parsed.products) ? parsed.products : getDefaultProducts();
+          appState.movements = Array.isArray(parsed.movements) ? parsed.movements : [];
+          appState.cashCloses = Array.isArray(parsed.cashCloses) ? parsed.cashCloses : [];
+          appState.credits = Array.isArray(parsed.credits) ? parsed.credits : [];
+          appState.auditCounts = parsed.auditCounts && typeof parsed.auditCounts === 'object' ? parsed.auditCounts : {};
+        } else {
+          appState.products = getDefaultProducts();
+          appState.movements = [];
+          appState.cashCloses = [];
+          appState.credits = [];
+          appState.auditCounts = {};
+          saveState();
+        }
+      } catch (e) {
+        console.error('Error cargando estado:', e);
+        appState.products = getDefaultProducts();
+        appState.movements = [];
+        appState.credits = [];
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      } catch (e) {
+        showToast('No se pudo guardar en el almacenamiento local.', 'error');
+      }
+    }
+
+    function formatPEN(amount) {
+      const num = Number(amount) || 0;
+      return 'S/ ' + num.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function getProductStockMetrics(product) {
+      let entradas = 0;
+      let salidas = 0;
+      for (const m of appState.movements) {
+        if (m.productId === product.id) {
+          if (m.type === 'Compra') {
+            entradas += Number(m.qty) || 0;
+          } else if (m.type === 'Venta' || m.type === 'Merma') {
+            salidas += Number(m.qty) || 0;
+          }
+        }
+      }
+      const currentStock = (Number(product.initialStock) || 0) + entradas - salidas;
+      const valuation = Math.max(0, currentStock) * (Number(product.cost) || 0);
+      const needsRestock = currentStock <= (Number(product.minStock) || 0);
+      return { entradas, salidas, currentStock, valuation, needsRestock };
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const styles = {
+        success: 'bg-slate-900 text-white border-emerald-500',
+        error: 'bg-rose-950 text-white border-rose-500',
+        info: 'bg-indigo-950 text-white border-indigo-400'
+      };
+      const icons = { success: '✅', error: '⚠️', info: 'ℹ️' };
+
+      toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border-l-4 text-sm font-medium transition-all duration-300 ${styles[type] || styles.success}`;
+      toast.innerHTML = `<span>${icons[type] || '✅'}</span><span>${escapeHTML(message)}</span>`;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    function showConfirm(title, message, onConfirm) {
+      const modal = document.getElementById('confirm-modal');
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+
+      const cancelBtn = document.getElementById('confirm-cancel-btn');
+      const okBtn = document.getElementById('confirm-ok-btn');
+
+      const close = () => {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      };
+
+      cancelBtn.onclick = close;
+      okBtn.onclick = () => {
+        close();
+        onConfirm();
+      };
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function handleBackdropClick(event, modalId) {
+      if (event.target.id === modalId) {
+        const modal = document.getElementById(modalId);
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        ['product-modal', 'confirm-modal', 'print-ticket-modal', 'pay-credit-modal'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el && !el.classList.contains('hidden')) {
+            el.classList.add('hidden');
+            el.classList.remove('flex');
+          }
+        });
+      }
+    });
+
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        btn.classList.remove('bg-indigo-600', 'text-white', 'shadow-sm');
+        btn.classList.add('text-slate-300', 'hover:text-white', 'hover:bg-slate-800');
+      });
+
+      const targetPanel = document.getElementById(`tab-${tabName}`);
+      const targetBtn = document.getElementById(`nav-${tabName}`);
+      if (targetPanel) targetPanel.classList.add('active');
+      if (targetBtn) {
+        targetBtn.classList.remove('text-slate-300', 'hover:text-white', 'hover:bg-slate-800');
+        targetBtn.classList.add('bg-indigo-600', 'text-white', 'shadow-sm');
+      }
+
+      renderAll();
+    }
+
+    function switchInventorySubTab(subTab) {
+      document.querySelectorAll('#tab-inventario .sub-panel').forEach(p => p.classList.remove('active'));
+      const btnCat = document.getElementById('subnav-catalogo');
+      const btnAud = document.getElementById('subnav-auditoria');
+
+      [btnCat, btnAud].forEach(b => {
+        b.classList.remove('bg-white', 'text-indigo-700', 'shadow-sm');
+        b.classList.add('text-slate-600', 'hover:text-slate-900');
+      });
+
+      const targetPanel = document.getElementById(`subtab-${subTab}`);
+      const targetBtn = document.getElementById(`subnav-${subTab}`);
+      if (targetPanel) targetPanel.classList.add('active');
+      if (targetBtn) {
+        targetBtn.classList.remove('text-slate-600', 'hover:text-slate-900');
+        targetBtn.classList.add('bg-white', 'text-indigo-700', 'shadow-sm');
+      }
+    }
+
+    function switchCajaSubTab(subTab) {
+      document.querySelectorAll('#tab-caja .sub-panel').forEach(p => p.classList.remove('active'));
+      const btnArq = document.getElementById('subnav-arqueo');
+      const btnFia = document.getElementById('subnav-fiados');
+
+      [btnArq, btnFia].forEach(b => {
+        b.classList.remove('bg-white', 'text-indigo-700', 'shadow-sm');
+        b.classList.add('text-slate-600', 'hover:text-slate-900');
+      });
+
+      const targetPanel = document.getElementById(`subtab-${subTab}`);
+      const targetBtn = document.getElementById(`subnav-${subTab}`);
+      if (targetPanel) targetPanel.classList.add('active');
+      if (targetBtn) {
+        targetBtn.classList.remove('text-slate-600', 'hover:text-slate-900');
+        targetBtn.classList.add('bg-white', 'text-indigo-700', 'shadow-sm');
+      }
+    }
+
+    function openCreditsSubTab() {
+      switchTab('caja');
+      switchCajaSubTab('fiados');
+    }
+
+    function renderAll() {
+      updateNavBadges();
+      populateCategoryFilters();
+      renderDashboard();
+      populateMovementProductSelect();
+      renderMovementsTable();
+      renderInventoryTable();
+      calculateCashClosePreview();
+      renderCashCloseHistory();
+      renderCreditsTable();
+      renderAuditTable();
+    }
+
+    function updateNavBadges() {
+      const lowCount = appState.products.filter(p => getProductStockMetrics(p).needsRestock).length;
+      const badgeRep = document.getElementById('badge-reponer-nav');
+      if (lowCount > 0) {
+        badgeRep.textContent = lowCount;
+        badgeRep.classList.remove('hidden');
+      } else {
+        badgeRep.classList.add('hidden');
+      }
+
+      const pendingCreditsCount = appState.credits.filter(c => c.status === 'PENDIENTE').length;
+      const badgeNavFia = document.getElementById('badge-fiados-nav');
+      const subBadgeFia = document.getElementById('subbadge-fiados');
+      if (pendingCreditsCount > 0) {
+        badgeNavFia.textContent = pendingCreditsCount;
+        badgeNavFia.classList.remove('hidden');
+        subBadgeFia.textContent = pendingCreditsCount;
+        subBadgeFia.classList.remove('hidden');
+      } else {
+        badgeNavFia.classList.add('hidden');
+        subBadgeFia.classList.add('hidden');
+      }
+    }
+
+    function onDashboardDateChange() {
+      dashboardAllHistory = false;
+      updateDashboardAllBtnStyle();
+      renderDashboard();
+    }
+
+    function setDashboardToday() {
+      dashboardAllHistory = false;
+      document.getElementById('dashboard-date-filter').value = getTodayISO();
+      updateDashboardAllBtnStyle();
+      renderDashboard();
+    }
+
+    function toggleDashboardAllHistory() {
+      dashboardAllHistory = !dashboardAllHistory;
+      updateDashboardAllBtnStyle();
+      renderDashboard();
+    }
+
+    function updateDashboardAllBtnStyle() {
+      const btn = document.getElementById('btn-dashboard-all');
+      if (dashboardAllHistory) {
+        btn.className = 'px-2.5 py-1 text-xs font-bold bg-indigo-600 text-white rounded-lg transition';
+      } else {
+        btn.className = 'px-2.5 py-1 text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 rounded-lg transition';
+      }
+    }
+
+    function renderDashboard() {
+      const selectedDate = document.getElementById('dashboard-date-filter').value || getTodayISO();
+      const productMap = new Map(appState.products.map(p => [p.id, p]));
+
+      let ventasPeriodo = 0, ventasTotal = 0;
+      let comprasPeriodo = 0, comprasTotal = 0;
+      let costoVendidoPeriodo = 0;
+
+      const payBreakdown = {
+        'Efectivo': 0,
+        'Yape': 0,
+        'Plin': 0,
+        'Tarjeta/POS': 0
+      };
+
+      for (const m of appState.movements) {
+        const prod = productMap.get(m.productId);
+        const qty = Number(m.qty) || 0;
+        const unitPrice = Number(m.unitPrice) || 0;
+        const total = qty * unitPrice;
+        const inRange = dashboardAllHistory || m.date === selectedDate;
+        const unitCost = m.unitCost !== undefined ? Number(m.unitCost) : (prod ? Number(prod.cost) || 0 : 0);
+
+        if (m.type === 'Venta') {
+          ventasTotal += total;
+          if (inRange) {
+            ventasPeriodo += total;
+            costoVendidoPeriodo += qty * unitCost;
+            if (Object.prototype.hasOwnProperty.call(payBreakdown, m.payment)) {
+              payBreakdown[m.payment] += total;
+            }
+          }
+        } else if (m.type === 'Compra') {
+          comprasTotal += total;
+          if (inRange) {
+            comprasPeriodo += total;
+          }
+        }
+      }
+
+      const gananciaPeriodo = ventasPeriodo - costoVendidoPeriodo;
+
+      let valorStockTotal = 0;
+      let unidadesTotales = 0;
+      const lowStockProducts = [];
+
+      for (const p of appState.products) {
+        const metrics = getProductStockMetrics(p);
+        valorStockTotal += metrics.valuation;
+        unidadesTotales += Math.max(0, metrics.currentStock);
+        if (metrics.needsRestock) {
+          lowStockProducts.push({ product: p, metrics });
+        }
+      }
+
+      const pendingCredits = appState.credits.filter(c => c.status === 'PENDIENTE');
+      const pendingCreditsSum = pendingCredits.reduce((acc, c) => acc + (Number(c.amount) || 0), 0);
+
+      document.getElementById('kpi-ventas-label').textContent = dashboardAllHistory ? 'Ventas Totales' : 'Ventas del Día';
+      document.getElementById('kpi-compras-label').textContent = dashboardAllHistory ? 'Compras Totales' : 'Compras del Día';
+      document.getElementById('payment-breakdown-title').textContent = dashboardAllHistory
+        ? 'Ingresos por Método de Pago (Todo el Historial)'
+        : `Ingresos por Método de Pago (${selectedDate})`;
+
+      document.getElementById('kpi-ventas-dia').textContent = formatPEN(ventasPeriodo);
+      document.getElementById('kpi-ventas-acumulado').textContent = `Acumulado total: ${formatPEN(ventasTotal)}`;
+      document.getElementById('kpi-compras-dia').textContent = formatPEN(comprasPeriodo);
+      document.getElementById('kpi-compras-acumulado').textContent = `Acumulado total: ${formatPEN(comprasTotal)}`;
+      document.getElementById('kpi-ganancia-dia').textContent = formatPEN(gananciaPeriodo);
+      document.getElementById('kpi-valor-stock').textContent = formatPEN(valorStockTotal);
+      document.getElementById('kpi-total-unidades').textContent = `${unidadesTotales} unidades en almacén`;
+      document.getElementById('kpi-fiados-total').textContent = formatPEN(pendingCreditsSum);
+      document.getElementById('kpi-fiados-count').textContent = `${pendingCredits.length} cuentas pendientes • Ver detalle →`;
+      document.getElementById('kpi-reponer-badge').textContent = lowStockProducts.length;
+
+      const payContainer = document.getElementById('payment-methods-breakdown');
+      const payIcons = {
+        'Efectivo': { icon: '💵', color: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
+        'Yape': { icon: '🟣', color: 'bg-purple-50 border-purple-200 text-purple-800' },
+        'Plin': { icon: '🩵', color: 'bg-sky-50 border-sky-200 text-sky-800' },
+        'Tarjeta/POS': { icon: '💳', color: 'bg-amber-50 border-amber-200 text-amber-800' }
+      };
+
+      payContainer.innerHTML = Object.entries(payBreakdown).map(([method, amount]) => {
+        const style = payIcons[method];
+        return `
+          <div class="p-3.5 rounded-xl border ${style.color} flex items-center justify-between">
+            <div>
+              <span class="text-xs font-semibold opacity-80 block">${style.icon} ${escapeHTML(method)}</span>
+              <span class="text-base sm:text-lg font-extrabold mt-0.5 block">${formatPEN(amount)}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const catStats = {};
+      for (const p of appState.products) {
+        if (!catStats[p.category]) {
+          catStats[p.category] = { soldUnits: 0, soldAmount: 0, stockVal: 0 };
+        }
+        const m = getProductStockMetrics(p);
+        catStats[p.category].stockVal += m.valuation;
+      }
+      for (const mov of appState.movements) {
+        if (mov.type === 'Venta') {
+          const prod = productMap.get(mov.productId);
+          if (prod && catStats[prod.category]) {
+            catStats[prod.category].soldUnits += Number(mov.qty) || 0;
+            catStats[prod.category].soldAmount += (Number(mov.qty) || 0) * (Number(mov.unitPrice) || 0);
+          }
+        }
+      }
+
+      const catBody = document.getElementById('category-summary-body');
+      const catEntries = Object.entries(catStats);
+      if (catEntries.length === 0) {
+        catBody.innerHTML = `<tr><td colspan="4" class="py-4 text-center text-slate-400 text-xs">Sin categorías registradas</td></tr>`;
+      } else {
+        catBody.innerHTML = catEntries.map(([cat, data]) => `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2.5 font-semibold text-slate-800">${escapeHTML(cat)}</td>
+            <td class="py-2.5 text-right text-slate-600">${data.soldUnits}</td>
+            <td class="py-2.5 text-right font-semibold text-emerald-700">${formatPEN(data.soldAmount)}</td>
+            <td class="py-2.5 text-right text-slate-700">${formatPEN(data.stockVal)}</td>
+          </tr>
+        `).join('');
+      }
+
+      const lowBody = document.getElementById('low-stock-body');
+      if (lowStockProducts.length === 0) {
+        lowBody.innerHTML = `
+          <tr>
+            <td colspan="7" class="py-8 text-center text-slate-500 text-sm">
+              ✅ ¡Todo en orden! Ningún producto está por debajo de su stock mínimo.
+            </td>
+          </tr>
+        `;
+      } else {
+        lowBody.innerHTML = lowStockProducts.map(({ product, metrics }) => `
+          <tr class="hover:bg-rose-50/40">
+            <td class="py-3 px-4 font-mono text-xs font-semibold text-slate-600">${escapeHTML(product.sku)}</td>
+            <td class="py-3 px-4 font-semibold text-slate-900">${escapeHTML(product.name)}</td>
+            <td class="py-3 px-4 text-slate-600 text-xs">${escapeHTML(product.presentation)}</td>
+            <td class="py-3 px-4 text-center">
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700">${metrics.currentStock} unid.</span>
+            </td>
+            <td class="py-3 px-4 text-center text-slate-600 font-medium">${product.minStock}</td>
+            <td class="py-3 px-4 text-right font-medium text-slate-700">${formatPEN(product.cost)}</td>
+            <td class="py-3 px-4 text-right">
+              <button type="button" onclick="quickRestockProduct('${escapeHTML(product.id)}')" class="px-3 py-1.5 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition">
+                Reabastecer
+              </button>
+            </td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    function quickRestockProduct(productId) {
+      switchTab('movimientos');
+      document.getElementById('mov-product-search').value = '';
+      populateMovementProductSelect();
+      document.getElementById('mov-type').value = 'Compra';
+      document.getElementById('mov-product').value = productId;
+      document.getElementById('mov-qty').value = 6;
+      document.getElementById('mov-payment').value = 'Proveedor / Factura';
+      onMovementTypeOrProductChange();
+      showToast('Formulario listo para registrar compra de reposición', 'info');
+    }
+
+    function populateMovementProductSelect() {
+      const select = document.getElementById('mov-product');
+      const searchInput = document.getElementById('mov-product-search');
+      const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
+      const currentVal = select.value;
+
+      const filteredProducts = appState.products.filter(p => {
+        if (!query) return true;
+        return p.name.toLowerCase().includes(query) ||
+               p.sku.toLowerCase().includes(query) ||
+               p.category.toLowerCase().includes(query) ||
+               p.presentation.toLowerCase().includes(query);
+      });
+
+      if (filteredProducts.length === 0) {
+        select.innerHTML = `<option value="">Sin coincidencias para "${escapeHTML(query)}"</option>`;
+        onMovementTypeOrProductChange();
+        return;
+      }
+
+      select.innerHTML = filteredProducts.map(p => {
+        const { currentStock } = getProductStockMetrics(p);
+        return `<option value="${escapeHTML(p.id)}">[${escapeHTML(p.sku)}] ${escapeHTML(p.name)} (${escapeHTML(p.presentation)}) — Stock: ${currentStock}</option>`;
+      }).join('');
+
+      if (currentVal && filteredProducts.some(p => p.id === currentVal)) {
+        select.value = currentVal;
+      }
+      onMovementTypeOrProductChange();
+    }
+
+    function onMovementPaymentChange() {
+      const payVal = document.getElementById('mov-payment').value;
+      const box = document.getElementById('mov-credit-client-box');
+      if (payVal === 'Fiado / Crédito') {
+        box.classList.remove('hidden');
+        box.classList.add('grid');
+      } else {
+        box.classList.add('hidden');
+        box.classList.remove('grid');
+      }
+    }
+
+    function onMovementTypeOrProductChange() {
+      const type = document.getElementById('mov-type').value;
+      const productId = document.getElementById('mov-product').value;
+      const product = appState.products.find(p => p.id === productId);
+
+      const paySelect = document.getElementById('mov-payment');
+      if (type === 'Compra' && ['Efectivo', 'Yape', 'Plin', 'Tarjeta/POS', 'Fiado / Crédito', 'Botella rota / Cortesía'].includes(paySelect.value)) {
+        paySelect.value = 'Proveedor / Factura';
+      } else if (type === 'Merma' && paySelect.value !== 'Botella rota / Cortesía') {
+        paySelect.value = 'Botella rota / Cortesía';
+      } else if (type === 'Venta' && ['Proveedor / Factura', 'Botella rota / Cortesía'].includes(paySelect.value)) {
+        paySelect.value = 'Efectivo';
+      }
+      onMovementPaymentChange();
+
+      const unitPriceInput = document.getElementById('mov-unit-price-input');
+      const unitPriceLabel = document.getElementById('mov-unit-price-label');
+
+      if (!product) {
+        unitPriceInput.value = '0.00';
+        updateMovementTotalsOnly();
+        return;
+      }
+
+      if (type === 'Venta') {
+        unitPriceLabel.textContent = 'Precio Venta Unit. (S/):';
+        unitPriceInput.value = (Number(product.price) || 0).toFixed(2);
+      } else if (type === 'Compra') {
+        unitPriceLabel.textContent = 'Costo Compra Unit. (S/):';
+        unitPriceInput.value = (Number(product.cost) || 0).toFixed(2);
+      } else {
+        unitPriceLabel.textContent = 'Costo Merma Unit. (S/):';
+        unitPriceInput.value = (Number(product.cost) || 0).toFixed(2);
+      }
+
+      updateMovementTotalsOnly();
+    }
+
+    function updateMovementTotalsOnly() {
+      const type = document.getElementById('mov-type').value;
+      const productId = document.getElementById('mov-product').value;
+      const qty = parseInt(document.getElementById('mov-qty').value, 10) || 0;
+      const unitPrice = Math.max(0, parseFloat(document.getElementById('mov-unit-price-input').value) || 0);
+      const product = appState.products.find(p => p.id === productId);
+      const submitBtn = document.getElementById('mov-submit-btn');
+
+      if (!product) {
+        document.getElementById('mov-preview-stock').textContent = '0 unid.';
+        document.getElementById('mov-preview-total').textContent = 'S/ 0.00';
+        document.getElementById('mov-stock-warning').classList.add('hidden');
+        submitBtn.disabled = true;
+        submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        return;
+      }
+
+      const { currentStock } = getProductStockMetrics(product);
+      const total = qty * unitPrice;
+
+      document.getElementById('mov-preview-stock').textContent = `${currentStock} unid.`;
+      document.getElementById('mov-preview-total').textContent = formatPEN(total);
+
+      const warningEl = document.getElementById('mov-stock-warning');
+      const insufficient = (type === 'Venta' || type === 'Merma') && qty > currentStock;
+      if (insufficient) {
+        warningEl.classList.remove('hidden');
+        submitBtn.disabled = true;
+        submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+      } else {
+        warningEl.classList.add('hidden');
+        submitBtn.disabled = false;
+        submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+      }
+    }
+
+    function registerMovement(event) {
+      event.preventDefault();
+      const date = document.getElementById('mov-date').value;
+      const type = document.getElementById('mov-type').value;
+      const productId = document.getElementById('mov-product').value;
+      const qty = parseInt(document.getElementById('mov-qty').value, 10);
+      const unitPrice = Math.max(0, parseFloat(document.getElementById('mov-unit-price-input').value) || 0);
+      const payment = document.getElementById('mov-payment').value;
+
+      const product = appState.products.find(p => p.id === productId);
+      if (!product) {
+        showToast('Selecciona un producto válido.', 'error');
+        return;
+      }
+      if (!qty || qty <= 0) {
+        showToast('La cantidad debe ser mayor a 0.', 'error');
+        return;
+      }
+
+      const { currentStock } = getProductStockMetrics(product);
+      if ((type === 'Venta' || type === 'Merma') && qty > currentStock) {
+        showToast(`Stock insuficiente: solo quedan ${currentStock} unidades de ${product.name}.`, 'error');
+        return;
+      }
+
+      let creditClient = '';
+      let creditPhone = '';
+      if (type === 'Venta' && payment === 'Fiado / Crédito') {
+        creditClient = (document.getElementById('mov-credit-client').value || '').trim();
+        creditPhone = (document.getElementById('mov-credit-phone').value || '').trim();
+        if (!creditClient) {
+          showToast('Escribe el nombre del cliente para registrar la venta fiada.', 'error');
+          document.getElementById('mov-credit-client').focus();
+          return;
+        }
+      }
+
+      if (type === 'Compra' && unitPrice > 0) {
+        product.cost = unitPrice;
+      }
+
+      const totalAmount = qty * unitPrice;
+      appState.movements.unshift({
+        id: 'mov_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        date,
+        type,
+        productId,
+        qty,
+        unitPrice,
+        unitCost: Number(product.cost) || 0,
+        payment: creditClient ? `Fiado / Crédito (${creditClient})` : payment,
+        rawPayment: payment
+      });
+
+      // Si fue venta fiada, crea automáticamente la cuenta por cobrar en Módulo 4 -> Fiados
+      if (type === 'Venta' && payment === 'Fiado / Crédito') {
+        appState.credits.unshift({
+          id: 'cred_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+          date,
+          client: creditClient,
+          phone: creditPhone,
+          amount: Number(totalAmount.toFixed(2)),
+          detail: `${qty}x ${product.name} (${product.presentation})`,
+          status: 'PENDIENTE',
+          paidDate: '',
+          paidMethod: ''
+        });
+        document.getElementById('mov-credit-client').value = '';
+        document.getElementById('mov-credit-phone').value = '';
+      }
+
+      saveState();
+      document.getElementById('mov-qty').value = 1;
+      renderAll();
+      showToast(`${type} registrada: ${qty}x ${product.name} (${formatPEN(totalAmount)})`, 'success');
+    }
+
+    function deleteMovement(movId) {
+      showConfirm(
+        'Eliminar movimiento',
+        '¿Deseas eliminar este registro? El stock del producto se recalculará automáticamente.',
+        () => {
+          appState.movements = appState.movements.filter(m => m.id !== movId);
+          saveState();
+          renderAll();
+          showToast('Movimiento eliminado y stock actualizado.', 'info');
+        }
+      );
+    }
+
+    function clearMovementFilters() {
+      document.getElementById('filter-mov-type').value = 'ALL';
+      document.getElementById('filter-mov-payment').value = 'ALL';
+      document.getElementById('filter-mov-date').value = '';
+      document.getElementById('filter-mov-search').value = '';
+      renderMovementsTable();
+    }
+
+    function renderMovementsTable() {
+      const typeFilter = document.getElementById('filter-mov-type').value;
+      const paymentFilter = document.getElementById('filter-mov-payment').value;
+      const dateFilter = document.getElementById('filter-mov-date').value;
+      const searchFilter = (document.getElementById('filter-mov-search').value || '').trim().toLowerCase();
+      const productMap = new Map(appState.products.map(p => [p.id, p]));
+
+      const filtered = appState.movements.filter(m => {
+        if (typeFilter !== 'ALL' && m.type !== typeFilter) return false;
+        if (paymentFilter !== 'ALL') {
+          const payMatch = m.payment === paymentFilter || m.rawPayment === paymentFilter || (paymentFilter === 'Fiado / Crédito' && String(m.payment).startsWith('Fiado / Crédito'));
+          if (!payMatch) return false;
+        }
+        if (dateFilter && m.date !== dateFilter) return false;
+        if (searchFilter) {
+          const prod = productMap.get(m.productId);
+          const prodName = prod ? `${prod.sku} ${prod.name} ${prod.presentation}`.toLowerCase() : 'cobro de fiado';
+          const payStr = (m.payment || '').toLowerCase();
+          if (!prodName.includes(searchFilter) && !payStr.includes(searchFilter)) return false;
+        }
+        return true;
+      });
+
+      document.getElementById('mov-filter-count').textContent = `Mostrando ${filtered.length} de ${appState.movements.length} registros`;
+
+      const tbody = document.getElementById('movements-table-body');
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400 text-sm">No hay movimientos registrados con los filtros actuales.</td></tr>`;
+        return;
+      }
+
+      const typeBadges = {
+        'Venta': 'bg-emerald-100 text-emerald-800',
+        'Compra': 'bg-blue-100 text-blue-800',
+        'Merma': 'bg-rose-100 text-rose-800'
+      };
+
+      tbody.innerHTML = filtered.map(m => {
+        const prod = productMap.get(m.productId);
+        const sku = prod ? prod.sku : (m.customSku || '---');
+        const name = prod ? `${prod.name} (${prod.presentation})` : (m.customLabel || 'Producto eliminado');
+        const total = (Number(m.qty) || 0) * (Number(m.unitPrice) || 0);
+
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-3 px-4 text-xs font-medium text-slate-600 whitespace-nowrap">${escapeHTML(m.date)}</td>
+            <td class="py-3 px-4">
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-bold ${typeBadges[m.type] || 'bg-slate-100'}">${escapeHTML(m.type)}</span>
+            </td>
+            <td class="py-3 px-4 font-mono text-xs text-slate-500">${escapeHTML(sku)}</td>
+            <td class="py-3 px-4 font-medium text-slate-900">${escapeHTML(name)}</td>
+            <td class="py-3 px-4 text-center font-bold text-slate-800">${Number(m.qty) || 0}</td>
+            <td class="py-3 px-4 text-right text-slate-600">${formatPEN(m.unitPrice)}</td>
+            <td class="py-3 px-4 text-right font-bold text-slate-900">${formatPEN(total)}</td>
+            <td class="py-3 px-4 text-xs text-slate-600">${escapeHTML(m.payment)}</td>
+            <td class="py-3 px-4 text-center">
+              <button type="button" onclick="deleteMovement('${escapeHTML(m.id)}')" title="Eliminar registro" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function generateNextSKU() {
+      let maxNum = appState.products.length;
+      for (const p of appState.products) {
+        const match = String(p.sku).match(/(\d+)$/);
+        if (match) {
+          const n = parseInt(match[1], 10);
+          if (n > maxNum) maxNum = n;
+        }
+      }
+      return 'SKU-' + String(maxNum + 1).padStart(3, '0');
+    }
+
+    function openNewProductModal() {
+      document.getElementById('product-modal-title').textContent = 'Nuevo Producto';
+      document.getElementById('prod-edit-id').value = '';
+      document.getElementById('prod-sku').value = generateNextSKU();
+      document.getElementById('prod-name').value = '';
+      document.getElementById('prod-category').value = 'Cervezas';
+      document.getElementById('prod-presentation').value = '';
+      document.getElementById('prod-cost').value = '';
+      document.getElementById('prod-price').value = '';
+      document.getElementById('prod-stock-label').textContent = 'Stock Inicial *';
+      document.getElementById('prod-current-stock-input').value = '0';
+      document.getElementById('prod-min-stock').value = '3';
+      document.getElementById('prod-stock-hint').classList.add('hidden');
+
+      const modal = document.getElementById('product-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      document.getElementById('prod-name').focus();
+    }
+
+    function openEditProductModal(productId) {
+      const p = appState.products.find(item => item.id === productId);
+      if (!p) return;
+      const { currentStock } = getProductStockMetrics(p);
+
+      document.getElementById('product-modal-title').textContent = 'Editar Producto';
+      document.getElementById('prod-edit-id').value = p.id;
+      document.getElementById('prod-sku').value = p.sku;
+      document.getElementById('prod-name').value = p.name;
+      document.getElementById('prod-category').value = p.category;
+      document.getElementById('prod-presentation').value = p.presentation;
+      document.getElementById('prod-cost').value = p.cost;
+      document.getElementById('prod-price').value = p.price;
+      document.getElementById('prod-stock-label').textContent = 'Stock Actual *';
+      document.getElementById('prod-current-stock-input').value = Math.max(0, currentStock);
+      document.getElementById('prod-min-stock').value = p.minStock;
+      document.getElementById('prod-stock-hint').classList.remove('hidden');
+
+      const modal = document.getElementById('product-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeProductModal() {
+      const modal = document.getElementById('product-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function saveProduct(event) {
+      event.preventDefault();
+      const editId = document.getElementById('prod-edit-id').value;
+      const sku = document.getElementById('prod-sku').value.trim().toUpperCase();
+      const name = document.getElementById('prod-name').value.trim();
+      const category = document.getElementById('prod-category').value.trim();
+      const presentation = document.getElementById('prod-presentation').value.trim();
+      const cost = Math.max(0, parseFloat(document.getElementById('prod-cost').value) || 0);
+      const price = Math.max(0, parseFloat(document.getElementById('prod-price').value) || 0);
+      const stockInputVal = Math.max(0, parseInt(document.getElementById('prod-current-stock-input').value, 10) || 0);
+      const minStock = Math.max(0, parseInt(document.getElementById('prod-min-stock').value, 10) || 0);
+
+      if (!sku || !name || !category || !presentation) {
+        showToast('Completa todos los campos obligatorios.', 'error');
+        return;
+      }
+
+      const duplicate = appState.products.find(p => p.sku.toUpperCase() === sku && p.id !== editId);
+      if (duplicate) {
+        showToast(`El código SKU "${sku}" ya está asignado a ${duplicate.name}.`, 'error');
+        return;
+      }
+
+      if (editId) {
+        const idx = appState.products.findIndex(p => p.id === editId);
+        if (idx !== -1) {
+          const existing = appState.products[idx];
+          const { entradas, salidas } = getProductStockMetrics(existing);
+          const adjustedInitialStock = stockInputVal - entradas + salidas;
+          appState.products[idx] = {
+            ...existing,
+            sku,
+            name,
+            category,
+            presentation,
+            cost,
+            price,
+            initialStock: adjustedInitialStock,
+            minStock
+          };
+          showToast('Producto actualizado correctamente.', 'success');
+        }
+      } else {
+        appState.products.push({
+          id: 'prod_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          sku,
+          name,
+          category,
+          presentation,
+          cost,
+          price,
+          initialStock: stockInputVal,
+          minStock
+        });
+        showToast('Nuevo producto agregado al catálogo.', 'success');
+      }
+
+      saveState();
+      closeProductModal();
+      renderAll();
+    }
+
+    function deleteProduct(productId) {
+      const prod = appState.products.find(p => p.id === productId);
+      if (!prod) return;
+
+      showConfirm(
+        'Eliminar producto',
+        `¿Seguro que deseas eliminar "${prod.name}" del catálogo? También se borrarán sus movimientos asociados.`,
+        () => {
+          appState.products = appState.products.filter(p => p.id !== productId);
+          appState.movements = appState.movements.filter(m => m.productId !== productId);
+          delete appState.auditCounts[productId];
+          saveState();
+          renderAll();
+          showToast('Producto eliminado del catálogo.', 'info');
+        }
+      );
+    }
+
+    function populateCategoryFilters() {
+      const uniqueCats = Array.from(new Set(appState.products.map(p => p.category).filter(Boolean)));
+      const optionsHTML = `<option value="ALL">Todas las categorías</option>` + uniqueCats.map(c =>
+        `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`
+      ).join('');
+
+      ['inv-category-filter', 'audit-category-filter'].forEach(selectId => {
+        const select = document.getElementById(selectId);
+        if (!select) return;
+        const current = select.value;
+        select.innerHTML = optionsHTML;
+        if (current && Array.from(select.options).some(o => o.value === current)) {
+          select.value = current;
+        }
+      });
+    }
+
+    function clearInventoryFilters() {
+      document.getElementById('inv-search').value = '';
+      document.getElementById('inv-category-filter').value = 'ALL';
+      document.getElementById('inv-status-filter').value = 'ALL';
+      renderInventoryTable();
+    }
+
+    function renderInventoryTable() {
+      const search = (document.getElementById('inv-search').value || '').trim().toLowerCase();
+      const catFilter = document.getElementById('inv-category-filter').value;
+      const statusFilter = document.getElementById('inv-status-filter').value;
+
+      const filtered = appState.products.filter(p => {
+        const matchesText = !search ||
+          p.name.toLowerCase().includes(search) ||
+          p.sku.toLowerCase().includes(search) ||
+          p.presentation.toLowerCase().includes(search);
+        if (!matchesText) return false;
+        if (catFilter !== 'ALL' && p.category !== catFilter) return false;
+
+        const { needsRestock } = getProductStockMetrics(p);
+        if (statusFilter === 'REPONER' && !needsRestock) return false;
+        if (statusFilter === 'OK' && needsRestock) return false;
+        if (statusFilter === 'SIN_COSTO' && (Number(p.cost) || 0) > 0) return false;
+
+        return true;
+      });
+
+      document.getElementById('inv-showing-count').textContent = `Mostrando ${filtered.length} de ${appState.products.length} productos`;
+
+      const tbody = document.getElementById('inventory-table-body');
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="14" class="py-8 text-center text-slate-400 text-sm">No se encontraron productos con los filtros actuales.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(p => {
+        const m = getProductStockMetrics(p);
+        const hasNoCost = (Number(p.cost) || 0) <= 0;
+        const statusBadge = m.needsRestock
+          ? `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-100 text-rose-700">REPONER</span>`
+          : `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-700">OK</span>`;
+
+        const costCell = hasNoCost
+          ? `<span class="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 font-bold text-xs" title="Costo de compra pendiente por registrar">S/ 0.00</span>`
+          : `<span class="text-slate-600">${formatPEN(p.cost)}</span>`;
+
+        return `
+          <tr class="hover:bg-slate-50 ${m.needsRestock ? 'bg-rose-50/20' : ''}">
+            <td class="py-3 px-3 font-mono text-xs font-semibold text-slate-600">${escapeHTML(p.sku)}</td>
+            <td class="py-3 px-3 font-semibold text-slate-900">${escapeHTML(p.name)}</td>
+            <td class="py-3 px-3 text-xs text-slate-600">${escapeHTML(p.category)}</td>
+            <td class="py-3 px-3 text-xs text-slate-600">${escapeHTML(p.presentation)}</td>
+            <td class="py-3 px-3 text-right">${costCell}</td>
+            <td class="py-3 px-3 text-right font-semibold text-slate-800">${formatPEN(p.price)}</td>
+            <td class="py-3 px-3 text-center text-slate-500">${p.initialStock}</td>
+            <td class="py-3 px-3 text-center font-medium text-blue-600">+${m.entradas}</td>
+            <td class="py-3 px-3 text-center font-medium text-amber-600">-${m.salidas}</td>
+            <td class="py-3 px-3 text-center font-extrabold ${m.currentStock < 0 ? 'text-rose-600' : 'text-slate-900'}">${m.currentStock}</td>
+            <td class="py-3 px-3 text-center text-slate-500">${p.minStock}</td>
+            <td class="py-3 px-3 text-center">${statusBadge}</td>
+            <td class="py-3 px-3 text-right font-semibold text-slate-800">${formatPEN(m.valuation)}</td>
+            <td class="py-3 px-3 text-center whitespace-nowrap">
+              <button type="button" onclick="openEditProductModal('${escapeHTML(p.id)}')" title="Editar producto y costos" class="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+              </button>
+              <button type="button" onclick="deleteProduct('${escapeHTML(p.id)}')" title="Eliminar producto" class="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // =========================================================
+    // MÓDULO 4A: CIERRE DE CAJA Y TICKET IMPRIMIBLE
+    // =========================================================
+    function getSystemSalesByDate(dateStr) {
+      const totals = { Efectivo: 0, Yape: 0, Plin: 0, 'Tarjeta/POS': 0, Fiado: 0, totalSales: 0 };
+      for (const m of appState.movements) {
+        if (m.type === 'Venta' && m.date === dateStr) {
+          const amount = (Number(m.qty) || 0) * (Number(m.unitPrice) || 0);
+          totals.totalSales += amount;
+          if (Object.prototype.hasOwnProperty.call(totals, m.payment)) {
+            totals[m.payment] += amount;
+          } else if (m.rawPayment === 'Fiado / Crédito' || String(m.payment).startsWith('Fiado / Crédito')) {
+            totals.Fiado += amount;
+          } else {
+            totals.Efectivo += amount;
+          }
+        }
+      }
+      return totals;
+    }
+
+    function fillCashFromSystem() {
+      const dateStr = document.getElementById('caja-date').value || getTodayISO();
+      const initialCash = parseFloat(document.getElementById('caja-initial').value) || 0;
+      const expenses = parseFloat(document.getElementById('caja-expenses').value) || 0;
+      const sysSales = getSystemSalesByDate(dateStr);
+
+      const expectedCash = Math.max(0, Number((initialCash + sysSales.Efectivo - expenses).toFixed(2)));
+      document.getElementById('caja-real-cash').value = expectedCash.toFixed(2);
+      document.getElementById('caja-real-yape').value = sysSales.Yape.toFixed(2);
+      document.getElementById('caja-real-plin').value = sysSales.Plin.toFixed(2);
+      document.getElementById('caja-real-pos').value = sysSales['Tarjeta/POS'].toFixed(2);
+      calculateCashClosePreview();
+      showToast('Montos del sistema copiados al conteo físico.', 'info');
+    }
+
+    function calculateCashClosePreview() {
+      const dateStr = document.getElementById('caja-date').value || getTodayISO();
+      const initialCash = parseFloat(document.getElementById('caja-initial').value) || 0;
+      const expenses = parseFloat(document.getElementById('caja-expenses').value) || 0;
+
+      const realCash = parseFloat(document.getElementById('caja-real-cash').value) || 0;
+      const realYape = parseFloat(document.getElementById('caja-real-yape').value) || 0;
+      const realPlin = parseFloat(document.getElementById('caja-real-plin').value) || 0;
+      const realPos = parseFloat(document.getElementById('caja-real-pos').value) || 0;
+
+      const sysSales = getSystemSalesByDate(dateStr);
+      const expectedCash = initialCash + sysSales.Efectivo - expenses;
+      const expectedTotal = expectedCash + sysSales.Yape + sysSales.Plin + sysSales['Tarjeta/POS'];
+      const countedTotal = realCash + realYape + realPlin + realPos;
+      const diff = Number((countedTotal - expectedTotal).toFixed(2));
+
+      document.getElementById('sys-cash-sales').textContent = formatPEN(sysSales.Efectivo);
+      document.getElementById('sys-yape-sales').textContent = formatPEN(sysSales.Yape);
+      document.getElementById('sys-plin-sales').textContent = formatPEN(sysSales.Plin);
+      document.getElementById('sys-pos-sales').textContent = formatPEN(sysSales['Tarjeta/POS']);
+      document.getElementById('sys-credit-sales').textContent = formatPEN(sysSales.Fiado);
+      document.getElementById('sys-expected-cash').textContent = formatPEN(expectedCash);
+      document.getElementById('sys-expected-total').textContent = formatPEN(expectedTotal);
+      document.getElementById('sys-counted-total').textContent = formatPEN(countedTotal);
+
+      const diffEl = document.getElementById('caja-diff-amount');
+      const badgeEl = document.getElementById('caja-status-badge');
+
+      diffEl.textContent = (diff > 0 ? '+' : '') + formatPEN(diff);
+
+      let status = 'CUADRADO';
+      if (Math.abs(diff) < 0.01) {
+        status = 'CUADRADO';
+        diffEl.className = 'text-2xl font-extrabold text-emerald-400';
+        badgeEl.textContent = 'CUADRADO';
+        badgeEl.className = 'px-2.5 py-1 rounded-full text-xs font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+      } else if (diff < 0) {
+        status = 'FALTANTE';
+        diffEl.className = 'text-2xl font-extrabold text-rose-400';
+        badgeEl.textContent = 'FALTANTE';
+        badgeEl.className = 'px-2.5 py-1 rounded-full text-xs font-extrabold bg-rose-500/20 text-rose-300 border border-rose-500/30';
+      } else {
+        status = 'SOBRANTE';
+        diffEl.className = 'text-2xl font-extrabold text-amber-400';
+        badgeEl.textContent = 'SOBRANTE';
+        badgeEl.className = 'px-2.5 py-1 rounded-full text-xs font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/30';
+      }
+
+      return { dateStr, initialCash, expenses, realCash, realYape, realPlin, realPos, sysSales, expectedCash, expectedTotal, countedTotal, diff, status };
+    }
+
+    function saveCashClose(event) {
+      event.preventDefault();
+      const cashier = document.getElementById('caja-cashier').value.trim();
+      const notes = document.getElementById('caja-notes').value.trim();
+      const calc = calculateCashClosePreview();
+
+      const record = {
+        id: 'caja_' + Date.now(),
+        date: calc.dateStr,
+        cashier,
+        initialCash: calc.initialCash,
+        expenses: calc.expenses,
+        sysCash: calc.sysSales.Efectivo,
+        sysYape: calc.sysSales.Yape,
+        sysPlin: calc.sysSales.Plin,
+        sysPos: calc.sysSales['Tarjeta/POS'],
+        sysFiado: calc.sysSales.Fiado,
+        realCash: calc.realCash,
+        realYape: calc.realYape,
+        realPlin: calc.realPlin,
+        realPos: calc.realPos,
+        salesTotal: calc.sysSales.totalSales,
+        expectedTotal: calc.expectedTotal,
+        countedTotal: calc.countedTotal,
+        diff: calc.diff,
+        status: calc.status,
+        notes
+      };
+
+      appState.cashCloses.unshift(record);
+      saveState();
+      renderCashCloseHistory();
+      showToast(`Cierre de caja guardado (${calc.status}).`, 'success');
+    }
+
+    function renderTicketContent(data) {
+      const sysCash = data.sysCash !== undefined ? data.sysCash : (data.sysSales ? data.sysSales.Efectivo : 0);
+      const sysYape = data.sysYape !== undefined ? data.sysYape : (data.sysSales ? data.sysSales.Yape : 0);
+      const sysPlin = data.sysPlin !== undefined ? data.sysPlin : (data.sysSales ? data.sysSales.Plin : 0);
+      const sysPos = data.sysPos !== undefined ? data.sysPos : (data.sysSales ? data.sysSales['Tarjeta/POS'] : 0);
+
+      const ticketEl = document.getElementById('ticket-content');
+      ticketEl.innerHTML = `
+        <div class="text-center border-b-2 border-dashed border-slate-400 pb-3">
+          <p class="font-extrabold text-base tracking-tight">BAR LICORERÍA "KP"</p>
+          <p class="text-xs font-bold uppercase text-slate-700">Comprobante de Cierre de Caja</p>
+          <p class="text-[11px] text-slate-600 mt-1">Fecha: ${escapeHTML(data.date)}</p>
+          <p class="text-[11px] text-slate-600">Responsable: ${escapeHTML(data.cashier || 'Sin especificar')}</p>
+        </div>
+
+        <div class="space-y-1 text-xs pt-2">
+          <p class="font-bold text-slate-700 uppercase">1. Resumen del Sistema</p>
+          <div class="flex justify-between"><span>Saldo Inicial:</span><span>${formatPEN(data.initialCash)}</span></div>
+          <div class="flex justify-between"><span>Ventas Efectivo:</span><span>${formatPEN(sysCash)}</span></div>
+          <div class="flex justify-between"><span>Ventas Yape:</span><span>${formatPEN(sysYape)}</span></div>
+          <div class="flex justify-between"><span>Ventas Plin:</span><span>${formatPEN(sysPlin)}</span></div>
+          <div class="flex justify-between"><span>Ventas Tarjeta/POS:</span><span>${formatPEN(sysPos)}</span></div>
+          <div class="flex justify-between"><span>Gastos Menores:</span><span>-${formatPEN(data.expenses || 0)}</span></div>
+          <div class="flex justify-between font-bold border-t border-slate-300 pt-1"><span>TOTAL ESPERADO:</span><span>${formatPEN(data.expectedTotal)}</span></div>
+        </div>
+
+        <div class="space-y-1 text-xs border-t border-dashed border-slate-400 pt-2">
+          <p class="font-bold text-slate-700 uppercase">2. Conteo Físico Real</p>
+          <div class="flex justify-between"><span>Efectivo en Gaveta:</span><span>${formatPEN(data.realCash ?? data.countedTotal)}</span></div>
+          <div class="flex justify-between"><span>Yape Verificado:</span><span>${formatPEN(data.realYape ?? 0)}</span></div>
+          <div class="flex justify-between"><span>Plin Verificado:</span><span>${formatPEN(data.realPlin ?? 0)}</span></div>
+          <div class="flex justify-between"><span>Tarjeta / POS:</span><span>${formatPEN(data.realPos ?? 0)}</span></div>
+          <div class="flex justify-between font-bold border-t border-slate-300 pt-1"><span>TOTAL CONTADO REAL:</span><span>${formatPEN(data.countedTotal)}</span></div>
+        </div>
+
+        <div class="border-t-2 border-dashed border-slate-400 pt-2.5 space-y-1 text-xs">
+          <div class="flex justify-between items-center font-extrabold text-sm">
+            <span>DIFERENCIA:</span>
+            <span>${data.diff > 0 ? '+' : ''}${formatPEN(data.diff)}</span>
+          </div>
+          <div class="flex justify-between items-center font-bold">
+            <span>ESTADO DEL TURNO:</span>
+            <span class="px-2 py-0.5 border border-slate-800 rounded text-[11px]">${escapeHTML(data.status)}</span>
+          </div>
+          ${data.notes ? `<p class="text-[11px] text-slate-600 pt-1">Obs: ${escapeHTML(data.notes)}</p>` : ''}
+        </div>
+
+        <div class="pt-8 pb-2 text-center text-[11px] text-slate-600">
+          <div class="border-t border-slate-800 w-48 mx-auto pt-1">
+            Firma del Responsable / Cajero
+          </div>
+          <p class="mt-2 text-[10px] text-slate-400">Bar Licorería "KP" — Control POS & Stock</p>
+        </div>
+      `;
+
+      const modal = document.getElementById('print-ticket-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function openCurrentPreviewTicket() {
+      const cashier = document.getElementById('caja-cashier').value.trim() || 'Turno Actual';
+      const notes = document.getElementById('caja-notes').value.trim();
+      const calc = calculateCashClosePreview();
+      renderTicketContent({
+        date: calc.dateStr,
+        cashier,
+        initialCash: calc.initialCash,
+        expenses: calc.expenses,
+        sysSales: calc.sysSales,
+        realCash: calc.realCash,
+        realYape: calc.realYape,
+        realPlin: calc.realPlin,
+        realPos: calc.realPos,
+        expectedTotal: calc.expectedTotal,
+        countedTotal: calc.countedTotal,
+        diff: calc.diff,
+        status: calc.status,
+        notes
+      });
+    }
+
+    function openTicketModal(id) {
+      const c = appState.cashCloses.find(item => item.id === id);
+      if (!c) return;
+      renderTicketContent(c);
+    }
+
+    function closeTicketModal() {
+      const modal = document.getElementById('print-ticket-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function deleteCashClose(id) {
+      showConfirm('Eliminar cierre de caja', '¿Deseas borrar este registro de arqueo del historial?', () => {
+        appState.cashCloses = appState.cashCloses.filter(c => c.id !== id);
+        saveState();
+        renderCashCloseHistory();
+        showToast('Registro de cierre eliminado.', 'info');
+      });
+    }
+
+    function renderCashCloseHistory() {
+      const tbody = document.getElementById('cash-history-body');
+      if (appState.cashCloses.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400 text-sm">Aún no hay cierres de caja registrados.</td></tr>`;
+        return;
+      }
+
+      const badges = {
+        'CUADRADO': 'bg-emerald-100 text-emerald-800',
+        'FALTANTE': 'bg-rose-100 text-rose-800',
+        'SOBRANTE': 'bg-amber-100 text-amber-800'
+      };
+
+      tbody.innerHTML = appState.cashCloses.map(c => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-3 px-4 text-xs font-medium text-slate-600">${escapeHTML(c.date)}</td>
+          <td class="py-3 px-4 font-semibold text-slate-900">
+            ${escapeHTML(c.cashier)}
+            ${c.notes ? `<span class="block text-[11px] font-normal text-slate-400">${escapeHTML(c.notes)}</span>` : ''}
+          </td>
+          <td class="py-3 px-4 text-right text-slate-600">${formatPEN(c.initialCash)}</td>
+          <td class="py-3 px-4 text-right text-slate-700">${formatPEN(c.salesTotal)}</td>
+          <td class="py-3 px-4 text-right font-medium text-slate-800">${formatPEN(c.expectedTotal)}</td>
+          <td class="py-3 px-4 text-right font-bold text-slate-900">${formatPEN(c.countedTotal)}</td>
+          <td class="py-3 px-4 text-right font-bold ${c.diff < -0.01 ? 'text-rose-600' : (c.diff > 0.01 ? 'text-amber-600' : 'text-emerald-600')}">
+            ${c.diff > 0 ? '+' : ''}${formatPEN(c.diff)}
+          </td>
+          <td class="py-3 px-4 text-center">
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${badges[c.status] || ''}">${escapeHTML(c.status)}</span>
+          </td>
+          <td class="py-3 px-4 text-center whitespace-nowrap">
+            <button type="button" onclick="openTicketModal('${escapeHTML(c.id)}')" title="Imprimir Ticket de Cierre" class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition mr-1">
+              <span>🖨️ Ticket</span>
+            </button>
+            <button type="button" onclick="deleteCashClose('${escapeHTML(c.id)}')" title="Eliminar cierre" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition align-middle">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            </button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    // =========================================================
+    // MÓDULO 4B: CONTROL DE FIADOS / CUENTAS POR COBRAR
+    // =========================================================
+    function addCreditRecord(event) {
+      event.preventDefault();
+      const date = document.getElementById('cred-date').value || getTodayISO();
+      const client = document.getElementById('cred-client').value.trim();
+      const phone = document.getElementById('cred-phone').value.trim();
+      const amount = Math.max(0, parseFloat(document.getElementById('cred-amount').value) || 0);
+      const detail = document.getElementById('cred-detail').value.trim();
+
+      if (!client || amount <= 0 || !detail) {
+        showToast('Completa cliente, monto y detalle del fiado.', 'error');
+        return;
+      }
+
+      appState.credits.unshift({
+        id: 'cred_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        date,
+        client,
+        phone,
+        amount: Number(amount.toFixed(2)),
+        detail,
+        status: 'PENDIENTE',
+        paidDate: '',
+        paidMethod: ''
+      });
+
+      document.getElementById('cred-client').value = '';
+      document.getElementById('cred-phone').value = '';
+      document.getElementById('cred-amount').value = '';
+      document.getElementById('cred-detail').value = '';
+
+      saveState();
+      renderAll();
+      showToast(`Fiado registrado a nombre de ${client} (${formatPEN(amount)}).`, 'success');
+    }
+
+    function openPayCreditModal(creditId) {
+      const item = appState.credits.find(c => c.id === creditId);
+      if (!item) return;
+
+      document.getElementById('pay-credit-id').value = item.id;
+      document.getElementById('pay-credit-client-name').textContent = `${item.client} — ${item.detail}`;
+      document.getElementById('pay-credit-amount-display').textContent = formatPEN(item.amount);
+      document.getElementById('pay-credit-date').value = getTodayISO();
+      document.getElementById('pay-credit-method').value = 'Efectivo';
+      document.getElementById('pay-credit-add-to-sales').checked = true;
+
+      const modal = document.getElementById('pay-credit-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closePayCreditModal() {
+      const modal = document.getElementById('pay-credit-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function confirmPayCredit(event) {
+      event.preventDefault();
+      const id = document.getElementById('pay-credit-id').value;
+      const paidDate = document.getElementById('pay-credit-date').value || getTodayISO();
+      const paidMethod = document.getElementById('pay-credit-method').value;
+      const addToSales = document.getElementById('pay-credit-add-to-sales').checked;
+
+      const item = appState.credits.find(c => c.id === id);
+      if (!item) return;
+
+      item.status = 'PAGADO';
+      item.paidDate = paidDate;
+      item.paidMethod = paidMethod;
+
+      if (addToSales) {
+        appState.movements.unshift({
+          id: 'mov_cred_' + Date.now(),
+          date: paidDate,
+          type: 'Venta',
+          productId: null,
+          customSku: 'FIADO',
+          customLabel: `Cobro de fiado: ${item.client} (${item.detail})`,
+          qty: 1,
+          unitPrice: Number(item.amount) || 0,
+          unitCost: 0,
+          payment: paidMethod
+        });
+      }
+
+      saveState();
+      closePayCreditModal();
+      renderAll();
+      showToast(`Cuenta de ${item.client} marcada como PAGADA (${paidMethod}).`, 'success');
+    }
+
+    function deleteCreditRecord(id) {
+      showConfirm('Eliminar registro de fiado', '¿Deseas eliminar esta cuenta del registro de fiados?', () => {
+        appState.credits = appState.credits.filter(c => c.id !== id);
+        saveState();
+        renderAll();
+        showToast('Registro de fiado eliminado.', 'info');
+      });
+    }
+
+    function renderCreditsTable() {
+      const statusFilter = document.getElementById('filter-cred-status').value;
+      const search = (document.getElementById('filter-cred-search').value || '').trim().toLowerCase();
+
+      let pendingSum = 0;
+      let pendingCount = 0;
+      let paidSum = 0;
+
+      for (const c of appState.credits) {
+        if (c.status === 'PENDIENTE') {
+          pendingSum += Number(c.amount) || 0;
+          pendingCount++;
+        } else if (c.status === 'PAGADO') {
+          paidSum += Number(c.amount) || 0;
+        }
+      }
+
+      document.getElementById('credits-pending-sum').textContent = formatPEN(pendingSum);
+      document.getElementById('credits-pending-count').textContent = `${pendingCount} ${pendingCount === 1 ? 'cuenta' : 'cuentas'}`;
+      document.getElementById('credits-paid-sum').textContent = formatPEN(paidSum);
+
+      const filtered = appState.credits.filter(c => {
+        if (statusFilter !== 'ALL' && c.status !== statusFilter) return false;
+        if (search) {
+          const text = `${c.client} ${c.phone} ${c.detail}`.toLowerCase();
+          if (!text.includes(search)) return false;
+        }
+        return true;
+      });
+
+      const tbody = document.getElementById('credits-table-body');
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-slate-400 text-sm">No hay cuentas fiadas registradas con este filtro.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(c => {
+        const isPending = c.status === 'PENDIENTE';
+        const statusBadge = isPending
+          ? `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-100 text-amber-800">PENDIENTE</span>`
+          : `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800">PAGADO (${escapeHTML(c.paidMethod)})</span>`;
+
+        return `
+          <tr class="hover:bg-slate-50 ${isPending ? 'bg-amber-50/20' : ''}">
+            <td class="py-3 px-4 text-xs font-medium text-slate-600 whitespace-nowrap">${escapeHTML(c.date)}</td>
+            <td class="py-3 px-4 font-bold text-slate-900">${escapeHTML(c.client)}</td>
+            <td class="py-3 px-4 text-xs text-slate-600">${escapeHTML(c.phone || '—')}</td>
+            <td class="py-3 px-4 text-xs text-slate-700">
+              ${escapeHTML(c.detail)}
+              ${!isPending && c.paidDate ? `<span class="block text-[11px] text-emerald-700 font-medium">Cancelado el ${escapeHTML(c.paidDate)}</span>` : ''}
+            </td>
+            <td class="py-3 px-4 text-right font-extrabold text-slate-900">${formatPEN(c.amount)}</td>
+            <td class="py-3 px-4 text-center">${statusBadge}</td>
+            <td class="py-3 px-4 text-center whitespace-nowrap">
+              ${isPending ? `
+                <button type="button" onclick="openPayCreditModal('${escapeHTML(c.id)}')" class="px-3 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition mr-1">
+                  Marcar Pagado
+                </button>
+              ` : ''}
+              <button type="button" onclick="deleteCreditRecord('${escapeHTML(c.id)}')" title="Eliminar fiado" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition align-middle">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // =========================================================
+    // MÓDULO 3B: AUDITORÍA FÍSICA
+    // =========================================================
+    function clearAuditFilters() {
+      document.getElementById('audit-search').value = '';
+      document.getElementById('audit-category-filter').value = 'ALL';
+      renderAuditTable();
+    }
+
+    function updateAuditCount(productId, rawValue) {
+      if (rawValue === '' || rawValue === null) {
+        delete appState.auditCounts[productId];
+      } else {
+        const parsed = parseInt(rawValue, 10);
+        appState.auditCounts[productId] = Number.isNaN(parsed) ? 0 : Math.max(0, parsed);
+      }
+      saveState();
+      renderAuditTable();
+    }
+
+    function resetAuditInputs() {
+      appState.auditCounts = {};
+      saveState();
+      renderAuditTable();
+      showToast('Conteos de auditoría reiniciados.', 'info');
+    }
+
+    function promptApplyAuditAdjustments() {
+      const discrepancies = [];
+      for (const p of appState.products) {
+        if (Object.prototype.hasOwnProperty.call(appState.auditCounts, p.id)) {
+          const { currentStock } = getProductStockMetrics(p);
+          const physical = appState.auditCounts[p.id];
+          const diff = physical - currentStock;
+          if (diff !== 0) {
+            discrepancies.push({ product: p, diff });
+          }
+        }
+      }
+
+      if (discrepancies.length === 0) {
+        showToast('No hay diferencias ingresadas para ajustar.', 'info');
+        return;
+      }
+
+      showConfirm(
+        'Aplicar ajustes al inventario',
+        `Se registrarán ${discrepancies.length} movimientos de ajuste para igualar el stock del sistema al conteo físico real. ¿Continuar?`,
+        () => {
+          const today = getTodayISO();
+          for (const item of discrepancies) {
+            const costUnit = Number(item.product.cost) || 0;
+            if (item.diff < 0) {
+              appState.movements.unshift({
+                id: 'mov_adj_' + Date.now() + '_' + item.product.id,
+                date: today,
+                type: 'Merma',
+                productId: item.product.id,
+                qty: Math.abs(item.diff),
+                unitPrice: costUnit,
+                unitCost: costUnit,
+                payment: 'Ajuste por Auditoría Física'
+              });
+            } else {
+              appState.movements.unshift({
+                id: 'mov_adj_' + Date.now() + '_' + item.product.id,
+                date: today,
+                type: 'Compra',
+                productId: item.product.id,
+                qty: item.diff,
+                unitPrice: costUnit,
+                unitCost: costUnit,
+                payment: 'Sobrante por Auditoría Física'
+              });
+            }
+          }
+          appState.auditCounts = {};
+          saveState();
+          renderAll();
+          showToast('Inventario ajustado al conteo físico correctamente.', 'success');
+        }
+      );
+    }
+
+    function renderAuditTable() {
+      const tbody = document.getElementById('audit-table-body');
+      const search = (document.getElementById('audit-search').value || '').trim().toLowerCase();
+      const catFilter = document.getElementById('audit-category-filter').value;
+
+      let checkedCount = 0;
+      let totalDiffUnits = 0;
+      let totalDiffValue = 0;
+
+      for (const p of appState.products) {
+        if (Object.prototype.hasOwnProperty.call(appState.auditCounts, p.id)) {
+          checkedCount++;
+          const { currentStock } = getProductStockMetrics(p);
+          const diffUnits = appState.auditCounts[p.id] - currentStock;
+          totalDiffUnits += diffUnits;
+          totalDiffValue += diffUnits * (Number(p.cost) || 0);
+        }
+      }
+
+      const filtered = appState.products.filter(p => {
+        if (catFilter !== 'ALL' && p.category !== catFilter) return false;
+        if (search) {
+          return p.name.toLowerCase().includes(search) || p.sku.toLowerCase().includes(search);
+        }
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-slate-400 text-sm">No hay productos que coincidan con el filtro de auditoría.</td></tr>`;
+      } else {
+        tbody.innerHTML = filtered.map(p => {
+          const { currentStock } = getProductStockMetrics(p);
+          const hasInput = Object.prototype.hasOwnProperty.call(appState.auditCounts, p.id);
+          const physicalVal = hasInput ? appState.auditCounts[p.id] : '';
+
+          let diffUnits = 0;
+          let diffVal = 0;
+          let statusHTML = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-500">PENDIENTE</span>`;
+
+          if (hasInput) {
+            diffUnits = physicalVal - currentStock;
+            diffVal = diffUnits * (Number(p.cost) || 0);
+
+            if (diffUnits === 0) {
+              statusHTML = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-700">SIN NOVEDAD</span>`;
+            } else if (diffUnits < 0) {
+              statusHTML = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-100 text-rose-700">FALTANTE</span>`;
+            } else {
+              statusHTML = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-100 text-amber-700">SOBRANTE</span>`;
+            }
+          }
+
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="py-3 px-4 font-mono text-xs font-semibold text-slate-600">${escapeHTML(p.sku)}</td>
+              <td class="py-3 px-4 font-semibold text-slate-900">${escapeHTML(p.name)} <span class="text-xs font-normal text-slate-500">(${escapeHTML(p.presentation)})</span></td>
+              <td class="py-3 px-4 text-xs text-slate-600">${escapeHTML(p.category)}</td>
+              <td class="py-3 px-4 text-center font-bold text-slate-800">${currentStock}</td>
+              <td class="py-3 px-4 text-center">
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value="${physicalVal}"
+                  placeholder="Contar..."
+                  onchange="updateAuditCount('${escapeHTML(p.id)}', this.value)"
+                  class="w-24 px-2.5 py-1.5 text-center text-sm font-bold border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                />
+              </td>
+              <td class="py-3 px-4 text-center font-extrabold ${diffUnits < 0 ? 'text-rose-600' : (diffUnits > 0 ? 'text-amber-600' : 'text-slate-700')}">
+                ${hasInput ? (diffUnits > 0 ? '+' + diffUnits : diffUnits) : '—'}
+              </td>
+              <td class="py-3 px-4 text-right font-bold ${diffVal < 0 ? 'text-rose-600' : (diffVal > 0 ? 'text-amber-600' : 'text-slate-700')}">
+                ${hasInput ? formatPEN(diffVal) : '—'}
+              </td>
+              <td class="py-3 px-4 text-center">${statusHTML}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      document.getElementById('audit-count-checked').textContent = `${checkedCount} / ${appState.products.length}`;
+      const unitsEl = document.getElementById('audit-total-units');
+      unitsEl.textContent = `${totalDiffUnits > 0 ? '+' : ''}${totalDiffUnits} unid.`;
+      unitsEl.className = `text-2xl font-extrabold mt-1 ${totalDiffUnits < 0 ? 'text-rose-600' : (totalDiffUnits > 0 ? 'text-amber-600' : 'text-slate-900')}`;
+
+      const valEl = document.getElementById('audit-total-value');
+      valEl.textContent = formatPEN(totalDiffValue);
+      valEl.className = `text-2xl font-extrabold mt-1 ${totalDiffValue < 0 ? 'text-rose-600' : (totalDiffValue > 0 ? 'text-amber-600' : 'text-slate-900')}`;
+    }
+
+    // =========================================================
+    // EXPORTACIÓN / RESPALDO / RESTAURACIÓN
+    // =========================================================
+    function downloadFile(filename, content, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function exportBackupCSV() {
+      const headers = ['SKU', 'Producto', 'Categoria', 'Presentacion', 'Costo_Compra_PEN', 'Precio_Venta_PEN', 'Stock_Inicial', 'Entradas', 'Salidas', 'Stock_Actual', 'Stock_Minimo', 'Estado', 'Valorizacion_PEN'];
+      const rows = appState.products.map(p => {
+        const m = getProductStockMetrics(p);
+        return [
+          `"${String(p.sku).replace(/"/g, '""')}"`,
+          `"${String(p.name).replace(/"/g, '""')}"`,
+          `"${String(p.category).replace(/"/g, '""')}"`,
+          `"${String(p.presentation).replace(/"/g, '""')}"`,
+          (Number(p.cost) || 0).toFixed(2),
+          (Number(p.price) || 0).toFixed(2),
+          Number(p.initialStock) || 0,
+          m.entradas,
+          m.salidas,
+          m.currentStock,
+          Number(p.minStock) || 0,
+          m.needsRestock ? 'REPONER' : 'OK',
+          m.valuation.toFixed(2)
+        ].join(',');
+      });
+
+      const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+      downloadFile(`Inventario_Bar_Licoreria_KP_${getTodayISO()}.csv`, csvContent, 'text/csv;charset=utf-8;');
+      showToast('Inventario CSV descargado.', 'success');
+    }
+
+    function exportBackupJSON() {
+      const jsonStr = JSON.stringify(appState, null, 2);
+      downloadFile(`Respaldo_Bar_Licoreria_KP_${getTodayISO()}.json`, jsonStr, 'application/json');
+      showToast('Respaldo completo JSON descargado.', 'success');
+    }
+
+    function triggerImportJSON() {
+      document.getElementById('import-json-input').value = '';
+      document.getElementById('import-json-input').click();
+    }
+
+    function handleImportJSON(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (!Array.isArray(parsed.products) || !Array.isArray(parsed.movements)) {
+            showToast('El archivo JSON no tiene una estructura válida.', 'error');
+            return;
+          }
+          showConfirm(
+            'Importar respaldo JSON',
+            `Se cargarán ${parsed.products.length} productos y ${parsed.movements.length} movimientos, reemplazando los datos actuales. ¿Continuar?`,
+            () => {
+              appState = {
+                products: parsed.products,
+                movements: parsed.movements,
+                cashCloses: Array.isArray(parsed.cashCloses) ? parsed.cashCloses : [],
+                credits: Array.isArray(parsed.credits) ? parsed.credits : [],
+                auditCounts: parsed.auditCounts && typeof parsed.auditCounts === 'object' ? parsed.auditCounts : {}
+              };
+              saveState();
+              renderAll();
+              showToast('Respaldo JSON importado correctamente.', 'success');
+            }
+          );
+        } catch (err) {
+          showToast('No se pudo leer el archivo JSON.', 'error');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function promptResetCatalogData() {
+      showConfirm(
+        'Restaurar Catálogo Bar Licorería "KP" (64)',
+        'Esto restaurará los 64 productos reales de Bar Licorería "KP" (517 unidades) y limpiará los movimientos, fiados y cierres actuales. ¿Deseas continuar?',
+        () => {
+          appState.products = getDefaultProducts();
+          appState.movements = [];
+          appState.cashCloses = [];
+          appState.credits = [];
+          appState.auditCounts = {};
+          saveState();
+          renderAll();
+          showToast('Catálogo real de Bar Licorería "KP" restaurado.', 'success');
+        }
+      );
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      loadState();
+      const today = getTodayISO();
+      document.getElementById('dashboard-date-filter').value = today;
+      document.getElementById('mov-date').value = today;
+      document.getElementById('caja-date').value = today;
+      document.getElementById('cred-date').value = today;
+      renderAll();
+    });
+  </script>
+</body>
+</html>
